@@ -1,0 +1,9 @@
+shader/
+VFXLibrary/
+logs/
+*.log
+Library/
+Temp/
+obj/
+Bin/
+.vs/
