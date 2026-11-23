@@ -7,7 +7,7 @@ namespace VFXHub
 {
     public static class VfxPackagerSelfTest
     {
-        private const string TestFolder = "Assets/VFXHubSelfTestTmp";
+        internal const string TestFolder = "Assets/VFXHubSelfTestTmp";
 
         [MenuItem("Window/VFX Hub/Run Packager Self Test")]
         public static void Run()
@@ -47,7 +47,7 @@ namespace VFXHub
             }
         }
 
-        private static string CreateSampleAssets()
+        internal static string CreateSampleAssets()
         {
             Directory.CreateDirectory(TestFolder);
             AssetDatabase.Refresh();
@@ -75,7 +75,7 @@ namespace VFXHub
             return prefabPath;
         }
 
-        private static void Assert(bool condition, string label)
+        internal static void Assert(bool condition, string label)
         {
             if (!condition) throw new System.Exception("VFXHUB_PACKTEST FAIL: " + label);
             Debug.Log("VFXHUB_PACKTEST OK: " + label);

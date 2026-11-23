@@ -117,7 +117,7 @@ namespace VFXHub
             return parts.Length >= 2 ? parts[1] : "";
         }
 
-        private static bool FilesEqual(string a, string b)
+        internal static bool FilesEqual(string a, string b)
         {
             var infoA = new FileInfo(a);
             var infoB = new FileInfo(b);
