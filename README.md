@@ -18,15 +18,56 @@ logs/                本地批处理自检日志（不入库）
 
 ## 安装
 
-方式一（本地引用，开发时用这个）：在目标工程的 `Packages/manifest.json` 加一行
+**只需要做一件事**：在目标工程的 `Packages/manifest.json` 的 `dependencies` 里加一行——
 
 ```json
 "com.wangshihan.vfxhub": "file:D:/effect plugin/VFXHub"
 ```
 
-方式二（发给别人）：把 `VFXHub/` 整个文件夹拷到对方任意位置，同样用 `file:` 引用；资源库默认落在 `VFXHub/../VFXLibrary`，插件窗口里可改路径并一键重置默认。
+或者走界面：**Window → Package Manager → 左上角 `+` → Add package from disk**，选中 `VFXHub/package.json`，Unity 会替你写这一行。
 
-打开窗口：菜单 **Window → VFX Hub**。
+加完之后全部自动：
+
+1. Unity 自己把这条依赖写进 `Packages/packages-lock.json`（`"source": "local"`），不需要手动维护
+2. 脚本编译完成后菜单出现 **Window → VFX Hub**
+3. 第一次打开窗口，插件自动创建资源库骨架：`VFXLibrary/entries/` 和 `VFXLibrary/index.json`
+
+唯一前提：`D:/effect plugin/VFXHub` 这个路径真实存在。路径里用**正斜杠** `/`（Unity 的包解析按 URL 风格处理路径，反斜杠在某些版本会被当转义）。
+
+发给别人时：让对方把 `VFXHub/` 解压到他自己任意位置，然后填**他自己那个位置**的路径。库和 shader 槽位默认落在 `VFXHub/../VFXLibrary` 和 `VFXHub/../shader`，插件窗口里都可以改路径并一键重置默认。
+
+卸载：删掉那一行，Unity 重新解析依赖即可，不会在工程里留下任何文件。
+
+### 为什么这么设计
+
+**为什么用 `file:` 引用，而不是把脚本拷进每个工程的 `Assets/`**
+
+- **单一真源**：代码只有一份。改了插件，所有引用它的工程下次打开就生效；拷进 Assets 的方式每个工程一份副本，改一次要同步 N 份，必然出现版本漂移
+- **不污染工程**：`Packages/manifest.json` 里一行依赖是 Unity 官方的包引用方式，工程 `Assets/` 里零文件，删掉那行就干净卸载
+- **库和 shader 才有稳定的"家"**：资源库和 shader 槽位放在插件目录旁边（`VFXHub/../VFXLibrary`、`VFXHub/../shader`）。如果插件被拷进某个工程的 `Assets/`，那条推导路径就变成 `Assets/VFXLibrary`，Unity 会把你 1.2G 的特效当工程资源重新导入——慢且危险。所以本插件只走 `file:` 引用，不走 `.unitypackage` 导入到 Assets
+
+**为什么每个工程都要加一行（不是装一次全局可用）**
+
+这是 Unity 自身的机制：包依赖是**工程级**的，`manifest.json` 每个工程各一份，Unity 没有"机器级插件"这一层（要走那条路需要私有 registry 或 Git 依赖发布）。
+
+但要注意区分两层东西：
+
+- **插件是工程级的** → 每个工程加一行
+- **资源库是机器级共享的** → 所有工程的插件默认都指向同一个 `VFXLibrary`，所以在 A 工程存的特效，切到 B 工程打开窗口就能看到并导入；`shader/` 槽位同理，四个套件在任何工程都列得出来
+
+**为什么"装了没装 shader"要按工程分别记账**
+
+Shader 套件是**装进当前项目**的（NB 进 `Packages/`，熊猫/阿瑞/ASE 进 `Assets/`），属于项目内容，不是全局内容。所以 `VFXLibrary/shader-state.json` 按项目根路径分组记录安装台账：A 工程装了 NB 不会让 B 工程以为自己也装了，卸载也只清自己那份。
+
+**为什么兼容性只标记不转换**
+
+自动改管线/降级版本会静默修改资源内容，出问题很难追回。所以插件只记录"保存时用的 Unity 版本 + 管线"，导入时对比当前工程给出 兼容/警告/不兼容/未验证 四态标记，改不改由你决定。
+
+### 两个已知坑
+
+- 「资源库路径」和「导入到」存在**每个工程自己的 EditorPrefs** 里。某个工程以前手动改过、现在想回到默认，点输入框旁边的「默认」按钮
+- 只在 **Unity 2022.3 URP** 实测过。2020.3 按项目决定不做真机验证（标记为未验证，大概率可用）；内置管线工程能打开插件，只是所有条目会显示"不兼容"——标记不拦截导入
+
 
 ## 使用流程
 
