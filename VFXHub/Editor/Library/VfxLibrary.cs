@@ -114,7 +114,8 @@ namespace VFXHub
 
         public static void RebuildIndex()
         {
-            var index = new LibraryIndex();
+            var index = LoadIndex();
+            index.entries.Clear();
             foreach (var manifest in ListEntries())
             {
                 var detected = PipelineDetector.DetectOffline(manifest, EntryFolder(manifest.id));
@@ -134,6 +135,27 @@ namespace VFXHub
                 });
             }
             SaveIndex(index);
+        }
+
+        public static List<string> ListCategories()
+        {
+            var result = new List<string>();
+            foreach (var category in LoadIndex().categories)
+                if (!result.Contains(category)) result.Add(category);
+            foreach (var manifest in ListEntries())
+                if (!string.IsNullOrEmpty(manifest.category) && !result.Contains(manifest.category)) result.Add(manifest.category);
+            return result;
+        }
+
+        public static void EnsureCategory(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            var index = LoadIndex();
+            if (!index.categories.Contains(name))
+            {
+                index.categories.Add(name);
+                SaveIndex(index);
+            }
         }
     }
 }

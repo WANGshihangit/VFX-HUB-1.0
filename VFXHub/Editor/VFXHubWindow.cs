@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 
@@ -30,6 +31,13 @@ namespace VFXHub
         private int _dragSplitter;
         private float _dragStartX;
         private float _dragStartWidth;
+        private bool _showNewCat;
+        private string _newCatName = "";
+        private readonly Dictionary<string, Texture2D> _previewCache = new Dictionary<string, Texture2D>();
+        private readonly Dictionary<string, string> _shaderPipeCache = new Dictionary<string, string>();
+        private string _guidMapEntryId;
+        private Dictionary<string, EntryFileRecord> _guidMap = new Dictionary<string, EntryFileRecord>();
+        private static readonly Regex MainTexGuid = new Regex("m_MainTex:\\s*\\{[^}]*guid:\\s*([0-9a-f]+)", RegexOptions.Compiled);
 
         [MenuItem("Window/VFX Hub/打开窗口", false, 0)]
         public static void Open()
@@ -134,7 +142,7 @@ namespace VFXHub
             _search = EditorGUILayout.TextField(_search);
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
             var categories = new List<string> { "All" };
-            categories.AddRange(_entries.Select(e => e.category).Distinct().OrderBy(c => c));
+            categories.AddRange(VfxLibrary.ListCategories());
             foreach (var category in categories)
             {
                 var selected = _selectedCategory == category;
@@ -147,6 +155,21 @@ namespace VFXHub
                     _selectedCategory = category;
             }
             EditorGUILayout.EndScrollView();
+            if (GUILayout.Button("＋ 新建分类", EditorStyles.miniButton))
+                _showNewCat = !_showNewCat;
+            if (_showNewCat)
+            {
+                EditorGUILayout.BeginHorizontal();
+                _newCatName = EditorGUILayout.TextField(_newCatName);
+                if (GUILayout.Button("创建", EditorStyles.miniButton, GUILayout.Width(40f)))
+                {
+                    VfxLibrary.EnsureCategory(_newCatName.Trim());
+                    _newCatName = "";
+                    _showNewCat = false;
+                    Reload();
+                }
+                EditorGUILayout.EndHorizontal();
+            }
             EditorGUILayout.EndVertical();
         }
 
@@ -279,8 +302,76 @@ namespace VFXHub
             }
         }
 
-        private static string Summary(EntryManifest entry)
+        private Dictionary<string, EntryFileRecord> GuidMap(EntryManifest entry)
         {
+            if (_guidMapEntryId != entry.id)
+            {
+                _guidMapEntryId = entry.id;
+                _guidMap = new Dictionary<string, EntryFileRecord>();
+                foreach (var file in entry.files)
+                    if (!string.IsNullOrEmpty(file.guid)) _guidMap[file.guid] = file;
+            }
+            return _guidMap;
+        }
+
+        private static string DiskPath(EntryManifest entry, EntryFileRecord file)
+        {
+            return Path.Combine(VfxLibrary.EntryFolder(entry.id), "files", file.relPath.Replace('/', Path.DirectorySeparatorChar));
+        }
+
+        private Texture2D LoadPreviewImage(string diskPath)
+        {
+            var extension = Path.GetExtension(diskPath).ToLowerInvariant();
+            if (extension != ".png" && extension != ".jpg" && extension != ".jpeg") return null;
+            if (!File.Exists(diskPath)) return null;
+            var key = diskPath + File.GetLastWriteTimeUtc(diskPath);
+            if (_previewCache.TryGetValue(key, out var cached)) return cached;
+            var tex = new Texture2D(2, 2);
+            if (ImageConversion.LoadImage(tex, File.ReadAllBytes(diskPath)))
+            {
+                _previewCache[key] = tex;
+                return tex;
+            }
+            _previewCache[key] = null;
+            return null;
+        }
+
+        private Texture2D FilePreview(EntryManifest entry, EntryFileRecord file)
+        {
+            var group = TypeGroup(file.assetType);
+            if (group == "贴图")
+                return LoadPreviewImage(DiskPath(entry, file)) ?? AssetPreview.GetMiniTypeThumbnail(typeof(Texture));
+            if (group == "材质")
+            {
+                var disk = DiskPath(entry, file);
+                if (File.Exists(disk))
+                {
+                    var match = MainTexGuid.Match(File.ReadAllText(disk));
+                    if (match.Success && GuidMap(entry).TryGetValue(match.Groups[1].Value, out var texFile))
+                    {
+                        var image = LoadPreviewImage(DiskPath(entry, texFile));
+                        if (image != null) return image;
+                    }
+                }
+                return AssetPreview.GetMiniTypeThumbnail(typeof(Material));
+            }
+            if (group == "着色器") return AssetPreview.GetMiniTypeThumbnail(typeof(Shader));
+            if (group == "预制体") return AssetPreview.GetMiniTypeThumbnail(typeof(GameObject));
+            return null;
+        }
+
+        private string ShaderPipelineLabel(EntryManifest entry, EntryFileRecord file)
+        {
+            var disk = DiskPath(entry, file);
+            if (!_shaderPipeCache.TryGetValue(disk, out var label))
+            {
+                label = string.Join("/", PipelineDetector.ClassifyShader(disk));
+                _shaderPipeCache[disk] = label;
+            }
+            return label;
+        }
+
+        private static string Summary(EntryManifest entry)        {
             var summary = string.Join(" · ", GroupOrder
                 .Select(g => (g, n: entry.files.Count(f => TypeGroup(f.assetType) == g)))
                 .Where(x => x.n > 0)
@@ -300,7 +391,16 @@ namespace VFXHub
             else
             {
                 EditorGUILayout.LabelField(entry.name, EditorStyles.boldLabel);
-                EditorGUILayout.LabelField("分类", CategoryLabel(entry.category));
+                var cats = VfxLibrary.ListCategories();
+                if (!cats.Contains(entry.category)) cats.Add(entry.category);
+                var catIdx = EditorGUILayout.Popup("分类", cats.IndexOf(entry.category), cats.ToArray());
+                if (cats[catIdx] != entry.category)
+                {
+                    entry.category = cats[catIdx];
+                    VfxLibrary.WriteManifest(entry);
+                    VfxLibrary.RebuildIndex();
+                    Reload();
+                }
                 EditorGUILayout.LabelField("保存版本", entry.savedWithUnity);
                 EditorGUILayout.LabelField("保存时间", entry.savedAt);
                 EditorGUILayout.LabelField("渲染管线", string.Join(", ", entry.pipeline.Select(PipelineLabel)));
@@ -333,8 +433,15 @@ namespace VFXHub
                     EditorGUILayout.EndHorizontal();
                     foreach (var file in files)
                     {
+                        EditorGUILayout.BeginHorizontal();
+                        var preview = FilePreview(entry, file);
+                        if (preview != null)
+                            GUILayout.Label(preview, GUILayout.Width(20f), GUILayout.Height(20f));
                         var on = _importSelection.Contains(file.relPath);
                         var next = EditorGUILayout.ToggleLeft("  " + file.relPath, on, EditorStyles.miniLabel);
+                        if (group == "着色器")
+                            EditorGUILayout.LabelField(ShaderPipelineLabel(entry, file), EditorStyles.miniLabel, GUILayout.Width(80f));
+                        EditorGUILayout.EndHorizontal();
                         if (next != on)
                         {
                             if (next) _importSelection.Add(file.relPath);

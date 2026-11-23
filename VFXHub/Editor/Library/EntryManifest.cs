@@ -52,5 +52,6 @@ namespace VFXHub
     {
         public int version = 1;
         public List<IndexEntry> entries = new List<IndexEntry>();
+        public List<string> categories = new List<string>();
     }
 }
