@@ -18,33 +18,58 @@ logs/                本地批处理自检日志（不入库）
 
 ## 安装
 
-打开要用插件的 Unity 工程，编辑它的 `Packages/manifest.json`，在 `"dependencies": { ... }` 里加一行：
+两种做法。**推荐方法一，完全不用手打路径，别人拿到包也用这个。**
+
+### 方法一：用 Package Manager 界面装（推荐）
+
+1. 打开你的 Unity 工程
+2. 菜单 **Window → Package Manager**
+3. 左上角 **`+` → Add package from disk...**
+4. 在文件对话框里选中你的 `VFXHub/package.json`
+5. 完成 —— Unity 自己写依赖、自己编译，菜单出现 **Window → VFX Hub**
+
+全程不用碰任何 JSON，也不存在把路径写错的可能。
+
+### 方法二：手改 manifest（要一次配多个工程时才用）
+
+打开工程的 `Packages/manifest.json`，在 `"dependencies": { ... }` 里加一行：
 
 ```json
-"com.wangshihan.vfxhub": "file:D:/effect plugin/VFXHub"
+"com.wangshihan.vfxhub": "file:你的VFXHub文件夹路径"
 ```
 
-这一行的含义就是「**插件代码放在磁盘哪里**」，所以路径不是固定值，填你自己放 `VFXHub` 文件夹的位置：
+这一行分两半，**只有右半需要你改**：
 
-| 你把 VFXHub 放在哪 | 这一行就写什么 |
+| 哪一半 | 内容 | 要不要动 |
+|---|---|---|
+| 冒号左边 | `"com.wangshihan.vfxhub"` | **永远不要改**。这是插件的包名，写在 `VFXHub/package.json` 里，全世界所有人都一样 |
+| 冒号右边 | `"file:..."` | **只改这里**，换成你自己电脑上 `VFXHub` 文件夹的实际位置 |
+
+右边那个路径怎么拿到（30 秒）：
+
+1. 用资源管理器打开到 `VFXHub` 文件夹里面（双击进去，停在它内部）
+2. 点一下上方地址栏，路径整条变蓝，`Ctrl+C` 复制
+3. 粘贴到 `file:` 后面，把它里面所有的 `\` 改成 `/`
+
+三个人、三台机器的完整例子（左边那串都一样，只有右边不同）：
+
+| 他复制到的路径 | 那一行最终写成 |
 |---|---|
-| `D:\effect plugin\VFXHub`（本机现状） | `"file:D:/effect plugin/VFXHub"` |
-| `E:\Tools\VFX-HUB\VFXHub` | `"file:E:/Tools/VFX-HUB/VFXHub"` |
-| `C:\Users\me\Desktop\VFX-HUB-v0.1\VFXHub` | `"file:C:/Users/me/Desktop/VFX-HUB-v0.1/VFXHub"` |
+| `D:\effect plugin\VFXHub` | `"com.wangshihan.vfxhub": "file:D:/effect plugin/VFXHub"` |
+| `E:\Tools\VFX-HUB\VFXHub` | `"com.wangshihan.vfxhub": "file:E:/Tools/VFX-HUB/VFXHub"` |
+| `C:\Users\me\Desktop\VFX-HUB-v0.1\VFXHub` | `"com.wangshihan.vfxhub": "file:C:/Users/me/Desktop/VFX-HUB-v0.1/VFXHub"` |
 
 三条规则：
 
-- **盘符随你**，C 盘 D 盘 E 盘都行，Unity 不挑
-- **全部写正斜杠 `/`**，不要写 `\`。因为 `manifest.json` 是 JSON 文件，`\` 在 JSON 里是转义符的起始，`\e` 这类是非法转义，Unity 解析出来就是错路径
-- 结尾是 `VFXHub`（插件文件夹本身），不是它的上一层目录
-
-不想改文件也可以走界面：**Window → Package Manager → 左上角 `+` → Add package from disk**，选中 `VFXHub/package.json`，Unity 替你写这一行。
+- **盘符随你**，C 盘 D 盘 U 盘都行，Unity 不挑
+- **必须正斜杠 `/`**：`manifest.json` 是 JSON 文件，`\` 在 JSON 里是转义符的起始，`\e` 这类是非法转义，Unity 解析出来就是错路径
+- **结尾要有 `VFXHub`** 这一层（插件文件夹本身），不是它的上一层
 
 ### 拿到 zip 的人怎么装
 
 1. 下载 `VFX-HUB-v0.1.zip`，解压到任意位置（比如 `E:\Tools\VFX-HUB-v0.1`）
-2. 打开自己的 Unity 工程，按上面的表格加那一行，路径写成 `E:/Tools/VFX-HUB-v0.1/VFXHub`
-3. 回 Unity 等编译完，菜单出现 **Window → VFX Hub**，点开就能用
+2. 用**方法一**装：Package Manager → `+` → Add package from disk → 选 `E:\Tools\VFX-HUB-v0.1\VFXHub\package.json`
+3. 回 Unity 等编译完 → 菜单 **Window → VFX Hub**，点开就能用
 
 注意：zip 里的 `VFXLibrary`（特效库）和 `shader`（第三方 shader 包）是**空槽位**，只有说明文件。特效资源要另外把 `VFXLibrary` 文件夹拷给他，shader 包要他自己有授权才行。
 
