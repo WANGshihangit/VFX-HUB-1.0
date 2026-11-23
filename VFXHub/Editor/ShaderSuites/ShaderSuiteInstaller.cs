@@ -91,7 +91,13 @@ namespace VFXHub
         {
             if (!string.IsNullOrEmpty(record.installedPath))
                 return Directory.Exists(record.installedPath);
-            return record.files.Any(f => File.Exists(Path.Combine(Application.dataPath, f)));
+            return record.files.Any(f => DiskPath(f) != null);
+        }
+
+        private static string DiskPath(string projectRelativePath)
+        {
+            var disk = Path.Combine(ProjectRoot, projectRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            return File.Exists(disk) || Directory.Exists(disk) ? disk : null;
         }
 
         public static Status GetStatus(ShaderSuite suite)
@@ -124,6 +130,11 @@ namespace VFXHub
                     }
                     return null;
                 default:
+                    foreach (var entry in PackageEntries(suite))
+                    {
+                        var disk = DiskPath(entry.path);
+                        if (disk != null) return disk;
+                    }
                     if (!string.IsNullOrEmpty(suite.manualInstallGuess))
                     {
                         var target = Path.Combine(Application.dataPath, suite.manualInstallGuess.Substring("Assets/".Length));
@@ -131,6 +142,26 @@ namespace VFXHub
                     }
                     return null;
             }
+        }
+
+        private static readonly Dictionary<string, List<UnityPackageEntry>> PackageCache = new Dictionary<string, List<UnityPackageEntry>>();
+
+        internal static List<UnityPackageEntry> PackageEntries(ShaderSuite suite)
+        {
+            if (suite.kind != ShaderSuiteKind.UnityPackage || !suite.found || !File.Exists(suite.sourcePath))
+                return new List<UnityPackageEntry>();
+            var key = suite.sourcePath + "|" + File.GetLastWriteTimeUtc(suite.sourcePath);
+            if (!PackageCache.TryGetValue(key, out var entries))
+            {
+                try { entries = UnityPackageReader.Read(suite.sourcePath); }
+                catch (Exception e)
+                {
+                    Debug.LogWarning($"[VFXHub] 解析 unitypackage 失败 {suite.sourcePath}: {e.Message}");
+                    entries = new List<UnityPackageEntry>();
+                }
+                PackageCache[key] = entries;
+            }
+            return entries;
         }
 
         public static string Install(ShaderSuite suite)
@@ -166,11 +197,25 @@ namespace VFXHub
                 }
                 default:
                 {
-                    var before = SnapshotAssets();
-                    AssetDatabase.ImportPackage(suite.sourcePath, false);
-                    var after = SnapshotAssets();
-                    record.files = after.Where(f => !before.Contains(f)).ToList();
-                    if (record.files.Count == 0) return "导入完成，但没有检测到新文件（可能项目里已装过）。";
+                    var entries = UnityPackageReader.Read(suite.sourcePath);
+                    foreach (var entry in entries)
+                    {
+                        var disk = Path.Combine(ProjectRoot, entry.path.Replace('/', Path.DirectorySeparatorChar));
+                        if (entry.isDirectory)
+                        {
+                            Directory.CreateDirectory(disk);
+                            if (entry.meta != null) File.WriteAllBytes(disk + ".meta", entry.meta);
+                        }
+                        else
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(disk));
+                            File.WriteAllBytes(disk, entry.asset);
+                            if (entry.meta != null) File.WriteAllBytes(disk + ".meta", entry.meta);
+                        }
+                        record.files.Add(entry.path);
+                    }
+                    if (record.files.Count == 0) return "包里没有任何资源。";
+                    AssetDatabase.Refresh();
                     break;
                 }
             }
@@ -198,8 +243,9 @@ namespace VFXHub
                 }
                 foreach (var file in record.files)
                 {
-                    var disk = Path.Combine(Application.dataPath, file);
+                    var disk = Path.Combine(ProjectRoot, file.Replace('/', Path.DirectorySeparatorChar));
                     if (File.Exists(disk)) File.Delete(disk);
+                    else if (Directory.Exists(disk)) Directory.Delete(disk, true);
                     if (File.Exists(disk + ".meta")) File.Delete(disk + ".meta");
                     PruneEmptyDirsUpToAssets(Path.GetDirectoryName(disk));
                 }
@@ -207,6 +253,8 @@ namespace VFXHub
             }
             else
             {
+                if (suite.kind == ShaderSuiteKind.UnityPackage)
+                    return "没有卸载记录。若文件已在项目里，先点「收编手动安装」再卸载。";
                 var managed = ManagedPath(suite);
                 if (managed == null) return "没有可卸载的记录。";
                 Directory.Delete(managed, true);
@@ -221,14 +269,23 @@ namespace VFXHub
 
         public static string Adopt(ShaderSuite suite)
         {
-            var managed = ManagedPath(suite);
-            if (managed == null) return "项目里没有检测到该套件的安装位置。";
             var record = new SuiteState
             {
                 suiteId = suite.id,
-                installedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
-                installedPath = managed
+                installedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")
             };
+            if (suite.kind == ShaderSuiteKind.UnityPackage)
+            {
+                foreach (var entry in PackageEntries(suite))
+                    if (DiskPath(entry.path) != null) record.files.Add(entry.path);
+                if (record.files.Count == 0) return "项目里没有检测到该套件的文件。";
+            }
+            else
+            {
+                var managed = ManagedPath(suite);
+                if (managed == null) return "项目里没有检测到该套件的安装位置。";
+                record.installedPath = managed;
+            }
             var state = LoadState();
             CurrentProject(state).suites.Add(record);
             SaveState(state);
@@ -249,7 +306,8 @@ namespace VFXHub
             var result = new List<string>();
             if (guids.Count == 0) return result;
 
-            var ownRoot = ManagedPath(suite);
+            var ownRoot = suite.kind == ShaderSuiteKind.UnityPackage ? null : ManagedPath(suite);
+            var ownPaths = OwnPaths(suite);
             var textAssets = Directory.GetFiles(Application.dataPath, "*", SearchOption.AllDirectories)
                 .Where(f =>
                 {
@@ -261,6 +319,8 @@ namespace VFXHub
             foreach (var file in textAssets)
             {
                 if (file.EndsWith(".meta")) continue;
+                var rel = "Assets" + file.Substring(Application.dataPath.Length).Replace('\\', '/');
+                if (ownPaths.Contains(rel)) continue;
                 string text;
                 try { text = File.ReadAllText(file); }
                 catch { continue; }
@@ -268,11 +328,23 @@ namespace VFXHub
                 {
                     if (guids.Contains(match.Groups[1].Value))
                     {
-                        result.Add("Assets" + file.Substring(Application.dataPath.Length).Replace('\\', '/'));
+                        result.Add(rel);
                         break;
                     }
                 }
             }
+            return result;
+        }
+
+        private static HashSet<string> OwnPaths(ShaderSuite suite)
+        {
+            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var record = FindRecord(suite.id);
+            if (record != null)
+            {
+                foreach (var f in record.files) result.Add(f);
+            }
+            foreach (var entry in PackageEntries(suite)) result.Add(entry.path);
             return result;
         }
 
@@ -285,12 +357,17 @@ namespace VFXHub
             if (record != null && !string.IsNullOrEmpty(record.installedPath) && Directory.Exists(record.installedPath))
                 metaFiles.AddRange(Directory.GetFiles(record.installedPath, "*.meta", SearchOption.AllDirectories));
             else if (record != null)
-                metaFiles.AddRange(record.files.Where(f => f.EndsWith(".meta")).Select(f => Path.Combine(Application.dataPath, f)));
+                metaFiles.AddRange(record.files.Select(f => Path.Combine(ProjectRoot, f.Replace('/', Path.DirectorySeparatorChar)) + ".meta"));
             else
             {
                 var managed = ManagedPath(suite);
-                if (managed != null)
+                if (managed != null && Directory.Exists(managed))
                     metaFiles.AddRange(Directory.GetFiles(managed, "*.meta", SearchOption.AllDirectories));
+                foreach (var entry in PackageEntries(suite))
+                {
+                    var disk = DiskPath(entry.path);
+                    if (disk != null && File.Exists(disk + ".meta")) metaFiles.Add(disk + ".meta");
+                }
             }
 
             foreach (var meta in metaFiles)
@@ -321,14 +398,6 @@ namespace VFXHub
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
                 File.Copy(file, dest, true);
             }
-        }
-
-        private static HashSet<string> SnapshotAssets()
-        {
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in Directory.GetFiles(Application.dataPath, "*", SearchOption.AllDirectories))
-                result.Add(Path.GetRelativePath(Application.dataPath, file).Replace('\\', '/'));
-            return result;
         }
 
         private static void PruneEmptyDirsUpToAssets(string dir)

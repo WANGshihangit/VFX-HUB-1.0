@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -42,6 +43,31 @@ namespace VFXHub
 
                 Check("users-nb-no-throw", ShaderSuiteInstaller.FindUsers(nb) != null, $"count={ShaderSuiteInstaller.FindUsers(nb).Count}");
                 Check("users-panda-no-throw", ShaderSuiteInstaller.FindUsers(panda) != null, $"count={ShaderSuiteInstaller.FindUsers(panda).Count}");
+
+                // unitypackage 解析（只读，不写入项目）
+                var arui = suites.Find(s => s.id == "arui");
+                var ase = suites.Find(s => s.id == "ase");
+                var aruiEntries = UnityPackageReader.Read(arui.sourcePath);
+                Check("arui-parse", aruiEntries.Count >= 2, $"entries={aruiEntries.Count}");
+                Check("arui-shader-path", aruiEntries.Any(e => e.path.EndsWith("AruiShader1_0_BuiltIn.shader") && e.asset != null && e.asset.Length > 0));
+                var aseEntries = UnityPackageReader.Read(ase.sourcePath);
+                Check("ase-parse", aseEntries.Count > 500, $"entries={aseEntries.Count}");
+                Check("ase-paths", aseEntries.Count(e => e.path.StartsWith("Assets/AmplifyShaderEditor/")) > 500,
+                    $"under-folder={aseEntries.Count(e => e.path.StartsWith("Assets/AmplifyShaderEditor/"))}");
+
+                // 阿瑞若已存在于项目（用户此前导入过）→ 应可收编；不存在则跳过
+                ShaderSuiteInstaller.ForgetRecord("arui");
+                var aruiStatus = ShaderSuiteInstaller.GetStatus(arui);
+                Debug.Log($"VFXHUB_SHADERSUITE INFO: arui-status={aruiStatus}");
+                if (aruiStatus == ShaderSuiteInstaller.Status.PresentUnmanaged)
+                {
+                    var adoptAruiError = ShaderSuiteInstaller.Adopt(arui);
+                    Check("arui-adopt", adoptAruiError == null, adoptAruiError);
+                    var aruiRecord = ShaderSuiteInstaller.FindRecord("arui");
+                    Check("arui-record-files", aruiRecord != null && aruiRecord.files.Count > 0, $"files={(aruiRecord == null ? -1 : aruiRecord.files.Count)}");
+                    Debug.Log($"VFXHUB_SHADERSUITE INFO: arui users={ShaderSuiteInstaller.FindUsers(arui).Count}");
+                    ShaderSuiteInstaller.ForgetRecord("arui");
+                }
 
                 // 收编→记录→遗忘 往返，不触碰任何项目文件
                 ShaderSuiteInstaller.ForgetRecord("nb");
