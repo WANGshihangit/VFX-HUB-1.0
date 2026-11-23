@@ -12,7 +12,6 @@ namespace VFXHub
         {
             public string assetPath;
             public string entryId;
-            public int framesLeft = 300;
         }
 
         private static readonly List<Pending> Queue = new List<Pending>();
@@ -32,30 +31,58 @@ namespace VFXHub
         private static void Process()
         {
             if (Queue.Count == 0) return;
-            for (int i = Queue.Count - 1; i >= 0; i--)
+            var pending = Queue[0];
+            Queue.RemoveAt(0);
+            var png = RenderPreviewPng(pending.assetPath);
+            if (png == null) return;
+            var manifest = VfxLibrary.ReadManifest(pending.entryId);
+            if (manifest == null) return;
+            File.WriteAllBytes(Path.Combine(VfxLibrary.EntryFolder(pending.entryId), "thumb.png"), png);
+            manifest.thumbnail = "thumb.png";
+            VfxLibrary.WriteManifest(manifest);
+            OnCaptured?.Invoke();
+        }
+
+        private static byte[] RenderPreviewPng(string assetPath)
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (source == null) return null;
+            var preview = new PreviewRenderUtility();
+            try
             {
-                var pending = Queue[i];
-                var asset = AssetDatabase.LoadMainAssetAtPath(pending.assetPath);
-                var preview = asset != null ? AssetPreview.GetAssetPreview(asset) : null;
-                if (preview == null && AssetPreview.IsLoadingAssetPreviews())
-                {
-                    if (--pending.framesLeft <= 0) Queue.RemoveAt(i);
-                    continue;
-                }
-                Queue.RemoveAt(i);
-                if (preview == null) continue;
-                var readable = ToReadable(preview);
-                if (readable == null) continue;
+                preview.AddSingleGO(source);
+                var instance = preview.previewInstance;
+                if (instance == null) return null;
+                foreach (var system in instance.GetComponentsInChildren<ParticleSystem>(true))
+                    system.Simulate(1.5f, true, false);
+                var renderers = instance.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0) return null;
+                var bounds = renderers[0].bounds;
+                foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+                var center = bounds.center;
+                var radius = Mathf.Max(bounds.extents.magnitude, 0.5f);
+                var camera = preview.camera;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(0.22f, 0.22f, 0.22f, 1f);
+                camera.nearClipPlane = 0.01f;
+                camera.farClipPlane = radius * 10f + 10f;
+                camera.transform.position = center + new Vector3(radius, radius * 0.6f, -radius * 2.2f);
+                camera.transform.LookAt(center);
+                foreach (var light in preview.lights)
+                    light.intensity = 1.2f;
+                preview.BeginPreview(new Rect(0, 0, 256, 256), GUIStyle.none);
+                preview.Render();
+                var texture = preview.EndPreview();
+                if (texture == null) return null;
+                var readable = ToReadable(texture);
+                if (readable == null) return null;
                 var png = readable.EncodeToPNG();
                 Object.DestroyImmediate(readable);
-                if (png == null) continue;
-                var manifest = VfxLibrary.ReadManifest(pending.entryId);
-                if (manifest == null) continue;
-                var dest = Path.Combine(VfxLibrary.EntryFolder(pending.entryId), "thumb.png");
-                File.WriteAllBytes(dest, png);
-                manifest.thumbnail = "thumb.png";
-                VfxLibrary.WriteManifest(manifest);
-                OnCaptured?.Invoke();
+                return png;
+            }
+            finally
+            {
+                preview.Cleanup();
             }
         }
 

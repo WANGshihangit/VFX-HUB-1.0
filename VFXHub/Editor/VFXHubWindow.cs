@@ -170,6 +170,15 @@ namespace VFXHub
                 }
                 EditorGUILayout.EndHorizontal();
             }
+            if (_selectedCategory != "All" && GUILayout.Button("删除分类「" + CategoryLabel(_selectedCategory) + "」", EditorStyles.miniButton))
+            {
+                if (EditorUtility.DisplayDialog("删除分类", "删除后该分类下的条目会移到「未分类」。继续？", "删除", "取消"))
+                {
+                    VfxLibrary.DeleteCategory(_selectedCategory);
+                    _selectedCategory = "All";
+                    Reload();
+                }
+            }
             EditorGUILayout.EndVertical();
         }
 
@@ -183,15 +192,19 @@ namespace VFXHub
 
         private int CountIn(string category)
         {
-            return Filtered().Count(e => category == "All" || e.category == category);
+            return SearchFiltered().Count(e => category == "All" || e.category == category);
+        }
+
+        private List<EntryManifest> SearchFiltered()
+        {
+            return _entries.Where(e =>
+                string.IsNullOrEmpty(_search) || e.name.ToLowerInvariant().Contains(_search.ToLowerInvariant()) || e.tags.Any(t => t.ToLowerInvariant().Contains(_search.ToLowerInvariant())))
+                .ToList();
         }
 
         private List<EntryManifest> Filtered()
         {
-            return _entries.Where(e =>
-                (_selectedCategory == "All" || e.category == _selectedCategory) &&
-                (string.IsNullOrEmpty(_search) || e.name.ToLowerInvariant().Contains(_search.ToLowerInvariant()) || e.tags.Any(t => t.ToLowerInvariant().Contains(_search.ToLowerInvariant()))))
-                .ToList();
+            return SearchFiltered().Where(e => _selectedCategory == "All" || e.category == _selectedCategory).ToList();
         }
 
         private void DrawGrid()
@@ -417,6 +430,17 @@ namespace VFXHub
                 GUI.contentColor = prev;
                 foreach (var message in compat.messages)
                     EditorGUILayout.HelpBox(message, MessageType.Warning);
+
+                EditorGUILayout.Space();
+                var prefabRel = entry.files.FirstOrDefault(f => f.assetType == "prefab")?.relPath;
+                var inProject = prefabRel != null && File.Exists(Path.GetFullPath(prefabRel));
+                using (new EditorGUI.DisabledScope(!inProject))
+                {
+                    if (GUILayout.Button("重新生成预览"))
+                        VfxThumbnailCapture.Request(prefabRel, entry.id);
+                }
+                if (prefabRel != null && !inProject)
+                    EditorGUILayout.HelpBox("源预制体不在当前项目里，无法重新生成预览。", MessageType.Info);
 
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("导入文件勾选（按类型分组，可单独提取）", EditorStyles.boldLabel);

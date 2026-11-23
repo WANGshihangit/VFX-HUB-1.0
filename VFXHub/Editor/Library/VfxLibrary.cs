@@ -157,5 +157,19 @@ namespace VFXHub
                 SaveIndex(index);
             }
         }
+
+        public static void DeleteCategory(string name)
+        {
+            var index = LoadIndex();
+            index.categories.Remove(name);
+            SaveIndex(index);
+            foreach (var manifest in ListEntries())
+            {
+                if (manifest.category != name) continue;
+                manifest.category = "uncategorized";
+                WriteManifest(manifest);
+            }
+            RebuildIndex();
+        }
     }
 }
