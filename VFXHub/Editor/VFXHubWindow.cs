@@ -25,6 +25,11 @@ namespace VFXHub
         private HashSet<string> _importSelection = new HashSet<string>();
         private string _targetFolder = "Assets/VFXHubImported";
         private string _lastReport = "";
+        private float _leftWidth = 140f;
+        private float _rightWidth = 300f;
+        private int _dragSplitter;
+        private float _dragStartX;
+        private float _dragStartWidth;
 
         [MenuItem("Window/VFX Hub/打开窗口", false, 0)]
         public static void Open()
@@ -61,9 +66,36 @@ namespace VFXHub
                 EditorGUILayout.HelpBox($"检测到 {_unindexed.Count} 个库内未索引文件夹（在 Unity 之外拷入）。确认内容后可点「收编外部文件夹」。", MessageType.Warning);
             EditorGUILayout.BeginHorizontal();
             DrawCategories();
+            DrawSplitter(1, ref _leftWidth, 100f, 1f);
             DrawGrid();
+            DrawSplitter(2, ref _rightWidth, 220f, -1f);
             DrawDetails();
             EditorGUILayout.EndHorizontal();
+        }
+
+        private void DrawSplitter(int id, ref float width, float min, float direction)
+        {
+            var rect = GUILayoutUtility.GetRect(4f, 0f, GUILayout.Width(4f), GUILayout.ExpandHeight(true));
+            EditorGUIUtility.AddCursorRect(rect, MouseCursor.ResizeHorizontal);
+            EditorGUI.DrawRect(rect, new Color(0.16f, 0.16f, 0.16f));
+            var e = Event.current;
+            if (e.type == EventType.MouseDown && rect.Contains(e.mousePosition))
+            {
+                _dragSplitter = id;
+                _dragStartX = e.mousePosition.x;
+                _dragStartWidth = width;
+                e.Use();
+            }
+            else if (e.type == EventType.MouseDrag && _dragSplitter == id)
+            {
+                width = Mathf.Max(min, _dragStartWidth + direction * (e.mousePosition.x - _dragStartX));
+                e.Use();
+                Repaint();
+            }
+            else if (e.type == EventType.MouseUp && _dragSplitter == id)
+            {
+                _dragSplitter = 0;
+            }
         }
 
         private void DrawToolbar()
@@ -97,7 +129,7 @@ namespace VFXHub
 
         private void DrawCategories()
         {
-            EditorGUILayout.BeginVertical(GUILayout.Width(140f));
+            EditorGUILayout.BeginVertical(GUILayout.Width(_leftWidth));
             EditorGUILayout.LabelField("分类", EditorStyles.boldLabel);
             _search = EditorGUILayout.TextField(_search);
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
@@ -145,7 +177,7 @@ namespace VFXHub
             var list = Filtered();
             if (list.Count == 0)
                 GUILayout.Label("资源库为空。在 Project 窗口选中预制体后点「保存选中到资源库」。", EditorStyles.wordWrappedLabel);
-            int perRow = Mathf.Max(1, (int)((position.width - 460f) / CardWidth));
+            int perRow = Mathf.Max(1, (int)((position.width - _leftWidth - _rightWidth - 20f) / CardWidth));
             for (int i = 0; i < list.Count; i += perRow)
             {
                 EditorGUILayout.BeginHorizontal();
@@ -258,7 +290,7 @@ namespace VFXHub
 
         private void DrawDetails()
         {
-            EditorGUILayout.BeginVertical(GUILayout.Width(300f));
+            EditorGUILayout.BeginVertical(GUILayout.Width(_rightWidth));
             _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
             var entry = _entries.FirstOrDefault(e => e.id == _selectedEntryId);
             if (entry == null)
