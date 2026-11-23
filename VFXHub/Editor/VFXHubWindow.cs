@@ -167,8 +167,10 @@ namespace VFXHub
             EditorGUILayout.LabelField(_textureMode ? "贴图分类" : "分类", EditorStyles.boldLabel);
             _search = EditorGUILayout.TextField(_search);
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
+            if (_selectedCategory == "uncategorized") _selectedCategory = "All";
             var categories = new List<string> { "All" };
-            categories.AddRange(_textureMode ? VfxLibrary.ListTextureCategories() : VfxLibrary.ListCategories());
+            if (_textureMode) categories.AddRange(VfxLibrary.ListTextureCategories());
+            else categories.AddRange(VfxLibrary.ListCategories().Where(c => c != "uncategorized"));
             var current = _textureMode ? _selectedTextureCategory : _selectedCategory;
             foreach (var category in categories)
             {
