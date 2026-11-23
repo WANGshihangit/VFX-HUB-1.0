@@ -15,7 +15,12 @@ namespace VFXHub
         {
             if (!File.Exists(PackagePath))
                 throw new System.Exception("MOBA_STAGE1 FAIL: package not found at " + PackagePath);
-            AssetDatabase.ImportPackage(PackagePath, false);
+            var immediate = typeof(AssetDatabase).GetMethod("ImportPackageImmediately",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (immediate != null)
+                immediate.Invoke(null, new object[] { PackagePath });
+            else
+                AssetDatabase.ImportPackage(PackagePath, false);
             AssetDatabase.Refresh();
             var prefabs = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" });
             Debug.Log($"MOBA_STAGE1 prefab count after import: {prefabs.Length}");
