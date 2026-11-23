@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using UnityEditor.PackageManager;
 using UnityEngine;
 
@@ -153,6 +155,72 @@ namespace VFXHub
             var index = LoadIndex();
             index.entries.RemoveAll(e => e.id == entryId);
             SaveIndex(index);
+        }
+
+        public static void DeleteFiles(string entryId, IEnumerable<string> relPaths)
+        {
+            var manifest = ReadManifest(entryId);
+            if (manifest == null) return;
+            var targets = new HashSet<string>(relPaths);
+            var filesRoot = Path.Combine(EntryFolder(entryId), "files");
+            foreach (var rel in targets)
+            {
+                var disk = Path.Combine(filesRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(disk)) File.Delete(disk);
+                if (File.Exists(disk + ".meta")) File.Delete(disk + ".meta");
+                PruneEmptyDirs(disk, filesRoot);
+            }
+            manifest.files.RemoveAll(f => targets.Contains(f.relPath));
+            manifest.rootAssets.RemoveAll(targets.Contains);
+            WriteManifest(manifest);
+        }
+
+        private static void PruneEmptyDirs(string startDir, string stopRoot)
+        {
+            var dir = Path.GetDirectoryName(startDir);
+            while (!string.IsNullOrEmpty(dir)
+                   && dir.StartsWith(stopRoot, StringComparison.OrdinalIgnoreCase)
+                   && !string.Equals(dir, stopRoot, StringComparison.OrdinalIgnoreCase)
+                   && Directory.Exists(dir)
+                   && Directory.GetFileSystemEntries(dir).Length == 0)
+            {
+                var parent = Path.GetDirectoryName(dir);
+                Directory.Delete(dir);
+                dir = parent;
+            }
+        }
+
+        private static readonly Regex GuidRef = new Regex("guid: ([0-9a-f]{32})", RegexOptions.Compiled);
+
+        // Offline equivalent of "which prefabs in this entry are not nested inside another prefab".
+        public static List<string> DetectRootPrefabs(string entryId, List<EntryFileRecord> files)
+        {
+            var roots = new List<string>();
+            var prefabs = files.Where(f => f.assetType == "prefab" && !string.IsNullOrEmpty(f.guid)).ToList();
+            if (prefabs.Count == 0) return roots;
+
+            var guidToRel = new Dictionary<string, string>();
+            foreach (var f in prefabs)
+                if (!guidToRel.ContainsKey(f.guid)) guidToRel[f.guid] = f.relPath;
+
+            var referenced = new HashSet<string>();
+            foreach (var f in prefabs)
+            {
+                var disk = Path.Combine(EntryFolder(entryId), "files", f.relPath.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(disk)) continue;
+                string text;
+                try { text = File.ReadAllText(disk); }
+                catch { continue; }
+                foreach (Match match in GuidRef.Matches(text))
+                {
+                    var g = match.Groups[1].Value;
+                    if (g != f.guid && guidToRel.ContainsKey(g)) referenced.Add(g);
+                }
+            }
+
+            foreach (var f in prefabs)
+                if (!referenced.Contains(f.guid) && !roots.Contains(f.relPath)) roots.Add(f.relPath);
+            return roots;
         }
 
         public static List<string> ListCategories()

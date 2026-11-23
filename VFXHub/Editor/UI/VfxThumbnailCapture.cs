@@ -18,7 +18,9 @@ namespace VFXHub
 
         private static readonly List<Pending> Queue = new List<Pending>();
 
-        public static System.Action OnCaptured;
+        public static System.Action<string> OnCaptured;
+
+        public static string LastError;
 
         static VfxThumbnailCapture()
         {
@@ -35,22 +37,42 @@ namespace VFXHub
             if (Queue.Count == 0) return;
             var pending = Queue[0];
             Queue.RemoveAt(0);
-            var png = RenderPreviewPng(pending.assetPath);
-            if (png == null) return;
+            string error;
+            var png = RenderPreviewPng(pending.assetPath, out error);
+            if (png == null)
+            {
+                LastError = error ?? "预览渲染失败。";
+                OnCaptured?.Invoke(pending.entryId);
+                return;
+            }
             var manifest = VfxLibrary.ReadManifest(pending.entryId);
-            if (manifest == null) return;
+            if (manifest == null)
+            {
+                LastError = "条目清单缺失，无法写入预览图。";
+                OnCaptured?.Invoke(pending.entryId);
+                return;
+            }
             File.WriteAllBytes(Path.Combine(VfxLibrary.EntryFolder(pending.entryId), "thumb.png"), png);
             manifest.thumbnail = "thumb.png";
             VfxLibrary.WriteManifest(manifest);
-            OnCaptured?.Invoke();
+            LastError = null;
+            OnCaptured?.Invoke(pending.entryId);
         }
 
         internal static byte[] RenderPreviewPng(string assetPath)
         {
+            string error;
+            return RenderPreviewPng(assetPath, out error);
+        }
+
+        internal static byte[] RenderPreviewPng(string assetPath, out string error)
+        {
+            error = null;
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
             if (source == null)
             {
-                Debug.LogWarning($"[VFXHub] 预览失败：找不到预制体 {assetPath}");
+                error = $"找不到预制体：{assetPath}";
+                Debug.LogWarning($"[VFXHub] 预览失败：{error}");
                 return null;
             }
 
@@ -70,6 +92,7 @@ namespace VFXHub
                 var renderers = instance.GetComponentsInChildren<Renderer>(true);
                 if (renderers.Length == 0)
                 {
+                    error = $"预制体没有任何 Renderer（可能只是空壳或纯逻辑节点）。";
                     Debug.LogWarning($"[VFXHub] 预览失败：{assetPath} 没有任何 Renderer");
                     return null;
                 }
@@ -119,6 +142,7 @@ namespace VFXHub
                 }
                 if (uniform)
                 {
+                    error = "渲染结果为纯色（粒子未产生可见图元，或材质在当前管线下降级）。";
                     Debug.LogWarning($"[VFXHub] 预览失败：渲染结果为纯色。renderers={renderers.Length} bounds.center={center} bounds.size={bounds.size}");
                     Object.DestroyImmediate(readable);
                     return null;

@@ -34,6 +34,9 @@ namespace VFXHub
 
                 TestPackageIngest();
                 TestPackageSplit();
+                TestDeleteFiles();
+                TestRootDetection();
+                TestTgaDecode();
 
                 Debug.Log("VFXHUB_SELFTEST PASS");
             }
@@ -125,6 +128,110 @@ namespace VFXHub
                 Assert(files.Length > 0, $"entry {folder} not empty");
                 Debug.Log($"VFXHUB_SELFTEST split entry: {folder} ({files.Length} files incl. metas)");
             }
+        }
+
+        private static void TestDeleteFiles()
+        {
+            var entry = VfxLibrary.CreateEntry("DeleteFilesTest", "test");
+            var rel = "Assets/TexDir/a.png";
+            var disk = Path.Combine(VfxLibrary.EntryFolder(entry.id), "files", rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(disk));
+            File.WriteAllText(disk, "fakepng");
+            File.WriteAllText(disk + ".meta", "guid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+            entry.files.Add(new EntryFileRecord { relPath = rel, guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", assetType = "png" });
+            entry.rootAssets.Add(rel);
+            VfxLibrary.WriteManifest(entry);
+
+            VfxLibrary.DeleteFiles(entry.id, new[] { rel });
+
+            var after = VfxLibrary.ReadManifest(entry.id);
+            Assert(after.files.Count == 0, "DeleteFiles removes manifest record");
+            Assert(after.rootAssets.Count == 0, "DeleteFiles clears rootAssets");
+            Assert(!File.Exists(disk), "DeleteFiles deletes file");
+            Assert(!File.Exists(disk + ".meta"), "DeleteFiles deletes meta");
+            Assert(!Directory.Exists(Path.GetDirectoryName(disk)), "DeleteFiles prunes empty dir");
+            Assert(Directory.Exists(Path.Combine(VfxLibrary.EntryFolder(entry.id), "files")), "DeleteFiles keeps files root");
+
+            var keep = Path.Combine(VfxLibrary.EntryFolder(entry.id), "files", "Assets", "Keep", "b.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(keep));
+            File.WriteAllText(keep, "x");
+            var keepRel = "Assets/Keep/b.png";
+            after.files.Add(new EntryFileRecord { relPath = keepRel, guid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", assetType = "png" });
+            VfxLibrary.WriteManifest(after);
+            VfxLibrary.DeleteFiles(entry.id, new[] { "Assets/NoSuchFile.png" });
+            Assert(File.Exists(keep), "DeleteFiles with unknown path leaves other files");
+            Assert(VfxLibrary.ReadManifest(entry.id).files.Count == 1, "DeleteFiles with unknown path leaves manifest intact");
+        }
+
+        private static void TestRootDetection()
+        {
+            var entry = VfxLibrary.CreateEntry("RootDetectTest", "test");
+            var filesDir = Path.Combine(VfxLibrary.EntryFolder(entry.id), "files", "Assets", "Fx");
+            Directory.CreateDirectory(filesDir);
+            const string childGuid = "cccccccccccccccccccccccccccccccc";
+            const string outerGuid = "dddddddddddddddddddddddddddddddd";
+            File.WriteAllText(Path.Combine(filesDir, "Child.prefab"), "%YAML: 1.1\n--- !u!1 &1\nm_Name: Child\n");
+            File.WriteAllText(Path.Combine(filesDir, "Child.prefab.meta"), "guid: " + childGuid + "\n");
+            File.WriteAllText(Path.Combine(filesDir, "Outer.prefab"),
+                "%YAML: 1.1\n--- !u!1001 &2\nm_SourcePrefab: {fileID: 100100000, guid: " + childGuid + ", type: 3}\n");
+            File.WriteAllText(Path.Combine(filesDir, "Outer.prefab.meta"), "guid: " + outerGuid + "\n");
+            entry.files.Add(new EntryFileRecord { relPath = "Assets/Fx/Child.prefab", guid = childGuid, assetType = "prefab" });
+            entry.files.Add(new EntryFileRecord { relPath = "Assets/Fx/Outer.prefab", guid = outerGuid, assetType = "prefab" });
+            VfxLibrary.WriteManifest(entry);
+
+            var roots = VfxLibrary.DetectRootPrefabs(entry.id, entry.files);
+            Assert(roots.Count == 1 && roots[0] == "Assets/Fx/Outer.prefab",
+                "nested prefab excluded from roots, got: " + string.Join(",", roots));
+        }
+
+        private static void TestTgaDecode()
+        {
+            var data = new byte[18 + 4 * 3];
+            data[2] = 2;
+            data[12] = 2;
+            data[14] = 2;
+            data[16] = 24;
+            int p = 18;
+            WriteBgr(data, ref p, 255, 0, 0);
+            WriteBgr(data, ref p, 0, 255, 0);
+            WriteBgr(data, ref p, 0, 0, 255);
+            WriteBgr(data, ref p, 1, 2, 3);
+
+            var tex = TgaDecoder.Decode(data);
+            Assert(tex != null, "tga decoded");
+            Assert(tex.width == 2 && tex.height == 2, "tga size 2x2");
+            var px = tex.GetPixels32();
+            Assert(px[0].b == 255 && px[0].r == 0, "tga bottom-left pixel is blue");
+            Assert(px[2].r == 255, "tga top-left pixel is red");
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            var rle = new byte[18 + 1 + 4];
+            rle[2] = 10;
+            rle[12] = 2;
+            rle[14] = 2;
+            rle[16] = 32;
+            rle[17] = 0x08;
+            int q = 18;
+            rle[q++] = 0x80 | 3;
+            rle[q++] = 12;
+            rle[q++] = 34;
+            rle[q++] = 56;
+            rle[q++] = 200;
+            var rleTex = TgaDecoder.Decode(rle);
+            Assert(rleTex != null, "rle tga decoded");
+            var rpx = rleTex.GetPixels32();
+            Assert(rpx[0].r == 56 && rpx[0].g == 34 && rpx[0].b == 12 && rpx[0].a == 200, "rle tga run color");
+            UnityEngine.Object.DestroyImmediate(rleTex);
+
+            Assert(TgaDecoder.Decode(new byte[10]) == null, "truncated tga rejected");
+            Assert(TgaDecoder.Decode(null) == null, "null tga rejected");
+        }
+
+        private static void WriteBgr(byte[] data, ref int p, byte b, byte g, byte r)
+        {
+            data[p++] = b;
+            data[p++] = g;
+            data[p++] = r;
         }
 
         private static void Assert(bool condition, string label)

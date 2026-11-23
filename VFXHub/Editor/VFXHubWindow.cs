@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -18,7 +19,6 @@ namespace VFXHub
 
         private List<EntryManifest> _entries = new List<EntryManifest>();
         private List<string> _unindexed = new List<string>();
-        private readonly Dictionary<string, Texture2D> _thumbs = new Dictionary<string, Texture2D>();
         private Vector2 _gridScroll;
         private Vector2 _detailScroll;
         private Vector2 _catScroll;
@@ -44,10 +44,49 @@ namespace VFXHub
         private List<string> _shaderUsers = new List<string>();
         private string _shaderUsersFor;
         private List<string> _incomingPackages = new List<string>();
-        private readonly Dictionary<string, Texture2D> _previewCache = new Dictionary<string, Texture2D>();
         private readonly Dictionary<string, string> _shaderPipeCache = new Dictionary<string, string>();
         private string _guidMapEntryId;
         private Dictionary<string, EntryFileRecord> _guidMap = new Dictionary<string, EntryFileRecord>();
+        private readonly HashSet<string> _selectedEntryIds = new HashSet<string>();
+        private string _entryAnchorId;
+        private readonly HashSet<string> _selectedTextureKeys = new HashSet<string>();
+        private string _textureAnchorId;
+        private string _dragCandidate;
+
+        // Scroll-time cost control: Reload() bumps _generation, so cards reuse cached
+        // textures/compat/status without touching disk on every repaint.
+        private long _generation;
+        private class CachedImage
+        {
+            public DateTime mtime;
+            public long generation;
+            public Texture2D tex;
+        }
+        private readonly Dictionary<string, CachedImage> _images = new Dictionary<string, CachedImage>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CompatibilityResult> _compatCache = new Dictionary<string, CompatibilityResult>();
+        private readonly Dictionary<string, string> _summaryCache = new Dictionary<string, string>();
+        private readonly Dictionary<string, ShaderSuiteInstaller.Status> _suiteStatusCache = new Dictionary<string, ShaderSuiteInstaller.Status>();
+        private readonly Dictionary<string, SuiteCompatInfo> _suiteCompatCache = new Dictionary<string, SuiteCompatInfo>();
+        private string _pipelineCache;
+        private long _pipelineCacheGeneration = -1;
+        private readonly Dictionary<string, GUIStyle> _boxStyles = new Dictionary<string, GUIStyle>();
+        private GUIStyle _centeredMiniStyle;
+        private readonly Dictionary<string, GUIStyle> _selectionStyles = new Dictionary<string, GUIStyle>();
+        private readonly Dictionary<string, GUIStyle> _tabStyles = new Dictionary<string, GUIStyle>();
+        private readonly Dictionary<string, GUIStyle> _catLabelStyles = new Dictionary<string, GUIStyle>();
+        private readonly List<TextureItem> _textureItems = new List<TextureItem>();
+        private long _textureItemsGeneration = -1;
+        private List<string> _categoryCache = new List<string>();
+        private List<string> _textureCategoryCache = new List<string>();
+        private long _categoryCacheGeneration = -1;
+        private static readonly Func<byte[], Texture2D> DecodeBitmap = bytes =>
+        {
+            var tex = new Texture2D(2, 2);
+            if (ImageConversion.LoadImage(tex, bytes)) return tex;
+            UnityEngine.Object.DestroyImmediate(tex);
+            return null;
+        };
+        private static readonly Func<byte[], Texture2D> DecodeTga = TgaDecoder.Decode;
         private static readonly Regex MainTexGuid = new Regex("m_MainTex:\\s*\\{[^}]*guid:\\s*([0-9a-f]+)", RegexOptions.Compiled);
 
         [MenuItem("Window/VFX Hub/打开窗口", false, 0)]
@@ -65,23 +104,43 @@ namespace VFXHub
 
         private void OnDisable() => VfxThumbnailCapture.OnCaptured -= OnThumbCaptured;
 
-        private void OnThumbCaptured()
+        private void OnThumbCaptured(string entryId)
         {
-            Reload();
+            if (!string.IsNullOrEmpty(VfxThumbnailCapture.LastError))
+                _lastReport = "预览生成失败：" + VfxThumbnailCapture.LastError;
+            if (!string.IsNullOrEmpty(entryId))
+            {
+                var fresh = VfxLibrary.ReadManifest(entryId);
+                if (fresh != null)
+                    for (int i = 0; i < _entries.Count; i++)
+                        if (_entries[i].id == entryId) { _entries[i] = fresh; break; }
+                _generation++;
+            }
+            else Reload();
             Repaint();
         }
 
         private void Reload()
         {
+            _generation++;
+            _compatCache.Clear();
+            _summaryCache.Clear();
+            _suiteStatusCache.Clear();
+            _suiteCompatCache.Clear();
             VfxLibrary.EnsureStructure();
             _entries = VfxLibrary.ListEntries();
             _unindexed = VfxLibrary.ListUnindexedFolders();
             _incomingPackages = PackageIngestor.ListIncoming();
-            _shaderSuites = ShaderSuiteCatalog.Discover();
+            if (_shaderMode) _shaderSuites = ShaderSuiteCatalog.Discover();
+            var liveIds = new HashSet<string>(_entries.Select(e => e.id));
+            _selectedEntryIds.RemoveWhere(id => !liveIds.Contains(id));
+            if (_selectedEntryIds.Count == 0) _entryAnchorId = null;
+            if (_selectedEntryId != null && !liveIds.Contains(_selectedEntryId)) _selectedEntryId = null;
         }
 
         private void OnGUI()
         {
+            if (Event.current.type == EventType.MouseUp) _dragCandidate = null;
             DrawToolbar();
             if (_unindexed.Count > 0)
                 EditorGUILayout.HelpBox($"检测到 {_unindexed.Count} 个库内未索引文件夹（在 Unity 之外拷入）。确认内容后可点「收编外部文件夹」。", MessageType.Warning);
@@ -146,7 +205,11 @@ namespace VFXHub
                 IngestPackages();
             if (DrawModeTab("特效库", !_textureMode && !_shaderMode)) { _textureMode = false; _shaderMode = false; }
             if (DrawModeTab("纹理墙", _textureMode && !_shaderMode)) { _textureMode = true; _shaderMode = false; }
-            if (DrawModeTab("Shader库", _shaderMode)) { _shaderMode = true; _textureMode = false; }
+            if (DrawModeTab("Shader库", _shaderMode))
+            {
+                _shaderMode = true; _textureMode = false;
+                if (_shaderSuites.Count == 0) _shaderSuites = ShaderSuiteCatalog.Discover();
+            }
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("批量入库", EditorStyles.toolbarButton, GUILayout.Width(60f)))
                 BatchSave();
@@ -194,11 +257,17 @@ namespace VFXHub
 
         private bool DrawModeTab(string label, bool active)
         {
-            var style = new GUIStyle(EditorStyles.toolbarButton)
+            var key = active ? "a" : "i";
+            GUIStyle style;
+            if (!_tabStyles.TryGetValue(key, out style))
             {
-                fontStyle = active ? FontStyle.Bold : FontStyle.Normal,
-                normal = { textColor = active ? new Color(0.4f, 0.85f, 1f) : new Color(0.8f, 0.8f, 0.8f) }
-            };
+                style = new GUIStyle(EditorStyles.toolbarButton)
+                {
+                    fontStyle = active ? FontStyle.Bold : FontStyle.Normal,
+                    normal = { textColor = active ? new Color(0.4f, 0.85f, 1f) : new Color(0.8f, 0.8f, 0.8f) }
+                };
+                _tabStyles[key] = style;
+            }
             return GUILayout.Button(label, style, GUILayout.Width(60f));
         }
 
@@ -210,18 +279,14 @@ namespace VFXHub
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
             if (_selectedCategory == "uncategorized") _selectedCategory = "All";
             var categories = new List<string> { "All" };
-            if (_textureMode) categories.AddRange(VfxLibrary.ListTextureCategories());
-            else categories.AddRange(VfxLibrary.ListCategories().Where(c => c != "uncategorized"));
+            if (_textureMode) categories.AddRange(CurrentCategories());
+            else categories.AddRange(CurrentCategories().Where(c => c != "uncategorized"));
+            var counts = _textureMode ? TextureCounts() : EffectCounts();
             var current = _textureMode ? _selectedTextureCategory : _selectedCategory;
             foreach (var category in categories)
             {
                 var selected = current == category;
-                var style = new GUIStyle(EditorStyles.label)
-                {
-                    fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
-                    normal = { textColor = selected ? Color.white : new Color(0.75f, 0.75f, 0.75f) }
-                };
-                if (GUILayout.Button($"{CategoryLabel(category)} ({CountIn(category)})", style))
+                if (GUILayout.Button($"{CategoryLabel(category)} ({CountOf(counts, category)})", CatLabelStyle(selected)))
                 {
                     if (_textureMode) _selectedTextureCategory = category;
                     else _selectedCategory = category;
@@ -272,10 +337,24 @@ namespace VFXHub
             return category;
         }
 
-        private int CountIn(string category)
+        private static int CountOf(Dictionary<string, int> counts, string category)
         {
-            if (_textureMode) return TextureItems(category).Count;
-            return SearchFiltered().Count(e => category == "All" || e.category == category);
+            int value;
+            return counts.TryGetValue(category, out value) ? value : 0;
+        }
+
+        private GUIStyle CatLabelStyle(bool selected)
+        {
+            var key = selected ? "s" : "n";
+            GUIStyle style;
+            if (_catLabelStyles.TryGetValue(key, out style)) return style;
+            style = new GUIStyle(EditorStyles.label)
+            {
+                fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
+                normal = { textColor = selected ? Color.white : new Color(0.75f, 0.75f, 0.75f) }
+            };
+            _catLabelStyles[key] = style;
+            return style;
         }
 
         private List<EntryManifest> SearchFiltered()
@@ -292,6 +371,9 @@ namespace VFXHub
 
         private void DrawGrid()
         {
+            EditorGUILayout.BeginVertical();
+            if (_selectedEntryIds.Count > 1)
+                DrawBatchBar(_selectedEntryIds.Count, "个条目", DeleteSelectedEntries, ClearEntrySelection);
             _gridScroll = EditorGUILayout.BeginScrollView(_gridScroll);
             var list = Filtered();
             if (list.Count == 0)
@@ -300,19 +382,76 @@ namespace VFXHub
             for (int i = 0; i < list.Count; i += perRow)
             {
                 EditorGUILayout.BeginHorizontal();
-                foreach (var entry in list.Skip(i).Take(perRow))
-                    DrawCard(entry);
+                for (int j = i; j < Mathf.Min(i + perRow, list.Count); j++)
+                    DrawCard(list[j], list, j);
                 EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndScrollView();
+            EditorGUILayout.EndVertical();
         }
 
-        private void DrawCard(EntryManifest entry)
+        private void DrawBatchBar(int count, string unit, Action onDelete, Action onClear)
         {
-            var selected = entry.id == _selectedEntryId;
-            var style = new GUIStyle("box") { fixedWidth = CardWidth - 8f, padding = new RectOffset(6, 6, 6, 6) };
-            if (selected) style.normal.background = EditorGUIUtility.whiteTexture;
-            EditorGUILayout.BeginVertical(style);
+            EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
+            EditorGUILayout.LabelField($"已选 {count} {unit}（Ctrl 点选 / Shift 连选）", EditorStyles.miniLabel, GUILayout.Width(250f));
+            var prev = GUI.contentColor;
+            GUI.contentColor = new Color(0.95f, 0.45f, 0.4f);
+            if (GUILayout.Button("批量删除", EditorStyles.toolbarButton, GUILayout.Width(70f))) onDelete();
+            GUI.contentColor = prev;
+            if (GUILayout.Button("取消选择", EditorStyles.toolbarButton, GUILayout.Width(70f))) onClear();
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private void ClearEntrySelection()
+        {
+            _selectedEntryIds.Clear();
+            _entryAnchorId = null;
+            Repaint();
+        }
+
+        private void ClearTextureSelection()
+        {
+            _selectedTextureKeys.Clear();
+            _textureAnchorId = null;
+            Repaint();
+        }
+
+        private void HandleEntryClick(EntryManifest entry, List<EntryManifest> list, int index)
+        {
+            var e = Event.current;
+            if (e.shift && _entryAnchorId != null)
+            {
+                int anchorIndex = list.FindIndex(x => x.id == _entryAnchorId);
+                if (anchorIndex >= 0)
+                {
+                    int from = Mathf.Min(anchorIndex, index);
+                    int to = Mathf.Max(anchorIndex, index);
+                    for (int i = from; i <= to; i++) _selectedEntryIds.Add(list[i].id);
+                }
+                else _selectedEntryIds.Add(entry.id);
+            }
+            else if (e.control || e.command)
+            {
+                if (_selectedEntryIds.Contains(entry.id)) _selectedEntryIds.Remove(entry.id);
+                else _selectedEntryIds.Add(entry.id);
+                _entryAnchorId = entry.id;
+            }
+            else
+            {
+                _selectedEntryIds.Clear();
+                _selectedEntryIds.Add(entry.id);
+                _entryAnchorId = entry.id;
+            }
+            _selectedEntryId = entry.id;
+            _importSelection = new HashSet<string>(entry.files.Select(f => f.relPath));
+            Repaint();
+        }
+
+        private void DrawCard(EntryManifest entry, List<EntryManifest> list, int index)
+        {
+            var selected = _selectedEntryIds.Contains(entry.id);
+            EditorGUILayout.BeginVertical(CardBox(false, selected));
             var rect = GUILayoutUtility.GetRect(ThumbSize, ThumbSize, GUILayout.Width(ThumbSize));
             var thumb = GetThumb(entry);
             if (thumb != null)
@@ -320,22 +459,25 @@ namespace VFXHub
             else
             {
                 EditorGUI.DrawRect(rect, new Color(0.23f, 0.23f, 0.23f));
-                GUI.Label(rect, "无预览", new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter });
+                GUI.Label(rect, "无预览", CenteredMiniLabel);
             }
-            if (selected) GUI.Box(rect, "", new GUIStyle("SelectionRect") { fixedWidth = ThumbSize, fixedHeight = ThumbSize });
+            if (selected) GUI.Box(rect, "", SelectionOverlay(ThumbSize));
             EditorGUILayout.LabelField(entry.name, EditorStyles.boldLabel, GUILayout.Width(CardWidth - 20f));
-            EditorGUILayout.LabelField(Summary(entry), EditorStyles.miniLabel, GUILayout.Width(CardWidth - 20f));
-            var compat = VfxCompatibility.Evaluate(entry);
+            EditorGUILayout.LabelField(SummaryOf(entry), EditorStyles.miniLabel, GUILayout.Width(CardWidth - 20f));
+            var compat = Compat(entry);
             var prevColor = GUI.contentColor;
             GUI.contentColor = LevelColor(compat.level);
             EditorGUILayout.LabelField($"{string.Join("/", entry.pipeline.Select(PipelineLabel))} · {LevelLabel(compat.level)}", EditorStyles.miniLabel, GUILayout.Width(CardWidth - 20f));
             GUI.contentColor = prevColor;
-            if (Event.current.type == EventType.MouseDown && rect.Contains(Event.current.mousePosition))
+            var evt = Event.current;
+            if (evt.type == EventType.MouseDown && rect.Contains(evt.mousePosition))
             {
-                _selectedEntryId = entry.id;
-                _importSelection = new HashSet<string>(entry.files.Select(f => f.relPath));
-                Repaint();
+                HandleEntryClick(entry, list, index);
+                _dragCandidate = "e:" + entry.id;
+                if (evt.clickCount >= 2) PingEntryPrefab(entry);
             }
+            else if (evt.type == EventType.MouseDrag && _dragCandidate == "e:" + entry.id && rect.Contains(evt.mousePosition))
+                BeginEntryDrag(entry);
             EditorGUILayout.EndVertical();
         }
 
@@ -370,17 +512,122 @@ namespace VFXHub
         private Texture2D GetThumb(EntryManifest entry)
         {
             if (string.IsNullOrEmpty(entry.thumbnail)) return null;
-            var path = Path.Combine(VfxLibrary.EntryFolder(entry.id), entry.thumbnail);
-            if (!File.Exists(path)) return null;
-            var key = path + File.GetLastWriteTimeUtc(path);
-            if (_thumbs.TryGetValue(key, out var cached)) return cached;
-            var tex = new Texture2D(2, 2);
-            if (ImageConversion.LoadImage(tex, File.ReadAllBytes(path)))
+            return LoadImageCached(Path.Combine(VfxLibrary.EntryFolder(entry.id), entry.thumbnail), DecodeBitmap);
+        }
+
+        private Texture2D LoadImageCached(string path, Func<byte[], Texture2D> decode)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            CachedImage existing;
+            var known = _images.TryGetValue(path, out existing);
+            if (known && existing.generation == _generation) return existing.tex;
+            if (!File.Exists(path))
             {
-                _thumbs[key] = tex;
-                return tex;
+                if (known)
+                {
+                    DestroyCached(existing);
+                    _images.Remove(path);
+                }
+                return null;
             }
-            return null;
+            var mtime = File.GetLastWriteTimeUtc(path);
+            if (known && existing.mtime == mtime)
+            {
+                existing.generation = _generation;
+                return existing.tex;
+            }
+            Texture2D result = null;
+            try { result = decode(File.ReadAllBytes(path)); }
+            catch (Exception e) { Debug.LogWarning($"[VFXHub] 预览图读取失败 {path}: {e.Message}"); }
+            if (known && existing.tex != null && !ReferenceEquals(existing.tex, result))
+                UnityEngine.Object.DestroyImmediate(existing.tex);
+            _images[path] = new CachedImage { mtime = mtime, generation = _generation, tex = result };
+            return result;
+        }
+
+        private static void DestroyCached(CachedImage cached)
+        {
+            if (cached != null && cached.tex != null) UnityEngine.Object.DestroyImmediate(cached.tex);
+        }
+
+        private CompatibilityResult Compat(EntryManifest entry)
+        {
+            CompatibilityResult result;
+            if (_compatCache.TryGetValue(entry.id, out result)) return result;
+            result = VfxCompatibility.Evaluate(entry);
+            _compatCache[entry.id] = result;
+            return result;
+        }
+
+        private string CurrentPipeline()
+        {
+            if (_pipelineCacheGeneration != _generation)
+            {
+                _pipelineCache = VfxCompatibility.CurrentPipeline();
+                _pipelineCacheGeneration = _generation;
+            }
+            return _pipelineCache;
+        }
+
+        private ShaderSuiteInstaller.Status SuiteStatus(ShaderSuite suite)
+        {
+            ShaderSuiteInstaller.Status status;
+            if (_suiteStatusCache.TryGetValue(suite.id, out status)) return status;
+            status = ShaderSuiteInstaller.GetStatus(suite);
+            _suiteStatusCache[suite.id] = status;
+            return status;
+        }
+
+        private class SuiteCompatInfo
+        {
+            public string level;
+            public string note;
+        }
+
+        private SuiteCompatInfo SuiteCompat(ShaderSuite suite)
+        {
+            SuiteCompatInfo info;
+            if (_suiteCompatCache.TryGetValue(suite.id, out info)) return info;
+            string note;
+            var level = ShaderCompat.Level(suite, out note);
+            info = new SuiteCompatInfo { level = level, note = note };
+            _suiteCompatCache[suite.id] = info;
+            return info;
+        }
+
+        private GUIStyle CenteredMiniLabel
+        {
+            get
+            {
+                if (_centeredMiniStyle == null)
+                    _centeredMiniStyle = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter };
+                return _centeredMiniStyle;
+            }
+        }
+
+        private GUIStyle CardBox(bool textureCard, bool selected)
+        {
+            var key = (textureCard ? "t" : "e") + (selected ? "s" : "n");
+            GUIStyle style;
+            if (_boxStyles.TryGetValue(key, out style)) return style;
+            style = new GUIStyle("box")
+            {
+                fixedWidth = textureCard ? TexCardWidth - 8f : CardWidth - 8f,
+                padding = new RectOffset(textureCard ? 5 : 6, textureCard ? 5 : 6, textureCard ? 5 : 6, textureCard ? 5 : 6)
+            };
+            if (selected) style.normal.background = EditorGUIUtility.whiteTexture;
+            _boxStyles[key] = style;
+            return style;
+        }
+
+        private GUIStyle SelectionOverlay(float size)
+        {
+            var key = size.ToString("0");
+            GUIStyle style;
+            if (_selectionStyles.TryGetValue(key, out style)) return style;
+            style = new GUIStyle("SelectionRect") { fixedWidth = size, fixedHeight = size };
+            _selectionStyles[key] = style;
+            return style;
         }
 
         private class TextureItem
@@ -395,27 +642,82 @@ namespace VFXHub
             return string.IsNullOrEmpty(file.category) ? "uncategorized" : file.category;
         }
 
+        private List<TextureItem> AllTextureItems()
+        {
+            if (_textureItemsGeneration != _generation)
+            {
+                _textureItems.Clear();
+                foreach (var entry in _entries)
+                    foreach (var file in entry.files)
+                        if (TypeGroup(file.assetType) == "贴图")
+                            _textureItems.Add(new TextureItem { entry = entry, file = file });
+                _textureItemsGeneration = _generation;
+            }
+            return _textureItems;
+        }
+
+        private bool TextureMatchesSearch(TextureItem item, string q)
+        {
+            if (string.IsNullOrEmpty(q)) return true;
+            return Path.GetFileName(item.file.relPath).ToLowerInvariant().Contains(q)
+                   || item.entry.name.ToLowerInvariant().Contains(q);
+        }
+
         private List<TextureItem> TextureItems(string category)
         {
-            var result = new List<TextureItem>();
             var q = _search.ToLowerInvariant();
-            foreach (var entry in _entries)
+            var result = new List<TextureItem>();
+            foreach (var item in AllTextureItems())
             {
-                foreach (var file in entry.files)
-                {
-                    if (TypeGroup(file.assetType) != "贴图") continue;
-                    if (category != "All" && FileCategory(file) != category) continue;
-                    if (!string.IsNullOrEmpty(q)
-                        && !Path.GetFileName(file.relPath).ToLowerInvariant().Contains(q)
-                        && !entry.name.ToLowerInvariant().Contains(q)) continue;
-                    result.Add(new TextureItem { entry = entry, file = file });
-                }
+                if (category != "All" && FileCategory(item.file) != category) continue;
+                if (!TextureMatchesSearch(item, q)) continue;
+                result.Add(item);
             }
             return result;
         }
 
+        // One pass over the texture list instead of one pass per category.
+        private Dictionary<string, int> TextureCounts()
+        {
+            var q = _search.ToLowerInvariant();
+            var counts = new Dictionary<string, int>();
+            foreach (var item in AllTextureItems())
+            {
+                if (!TextureMatchesSearch(item, q)) continue;
+                var fileCategory = FileCategory(item.file);
+                counts[fileCategory] = counts.ContainsKey(fileCategory) ? counts[fileCategory] + 1 : 1;
+                counts["All"] = counts.ContainsKey("All") ? counts["All"] + 1 : 1;
+            }
+            return counts;
+        }
+
+        private Dictionary<string, int> EffectCounts()
+        {
+            var counts = new Dictionary<string, int>();
+            foreach (var entry in SearchFiltered())
+            {
+                counts[entry.category] = counts.ContainsKey(entry.category) ? counts[entry.category] + 1 : 1;
+                counts["All"] = counts.ContainsKey("All") ? counts["All"] + 1 : 1;
+            }
+            return counts;
+        }
+
+        private List<string> CurrentCategories()
+        {
+            if (_categoryCacheGeneration != _generation)
+            {
+                _categoryCache = VfxLibrary.ListCategories();
+                _textureCategoryCache = VfxLibrary.ListTextureCategories();
+                _categoryCacheGeneration = _generation;
+            }
+            return _textureMode ? _textureCategoryCache : _categoryCache;
+        }
+
         private void DrawTextureGrid()
         {
+            EditorGUILayout.BeginVertical();
+            if (_selectedTextureKeys.Count > 1)
+                DrawBatchBar(_selectedTextureKeys.Count, "张贴图", DeleteSelectedTextures, ClearTextureSelection);
             _gridScroll = EditorGUILayout.BeginScrollView(_gridScroll);
             var list = TextureItems(_selectedTextureCategory);
             if (list.Count == 0)
@@ -424,19 +726,48 @@ namespace VFXHub
             for (int i = 0; i < list.Count; i += perRow)
             {
                 EditorGUILayout.BeginHorizontal();
-                foreach (var item in list.Skip(i).Take(perRow))
-                    DrawTextureCard(item);
+                for (int j = i; j < Mathf.Min(i + perRow, list.Count); j++)
+                    DrawTextureCard(list[j], list, j);
                 EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndScrollView();
+            EditorGUILayout.EndVertical();
         }
 
-        private void DrawTextureCard(TextureItem item)
+        private void HandleTextureClick(TextureItem item, List<TextureItem> list, int index)
         {
-            var selected = item.Key == _selectedTextureKey;
-            var style = new GUIStyle("box") { fixedWidth = TexCardWidth - 8f, padding = new RectOffset(5, 5, 5, 5) };
-            if (selected) style.normal.background = EditorGUIUtility.whiteTexture;
-            EditorGUILayout.BeginVertical(style);
+            var e = Event.current;
+            if (e.shift && _textureAnchorId != null)
+            {
+                int anchorIndex = list.FindIndex(x => x.Key == _textureAnchorId);
+                if (anchorIndex >= 0)
+                {
+                    int from = Mathf.Min(anchorIndex, index);
+                    int to = Mathf.Max(anchorIndex, index);
+                    for (int i = from; i <= to; i++) _selectedTextureKeys.Add(list[i].Key);
+                }
+                else _selectedTextureKeys.Add(item.Key);
+            }
+            else if (e.control || e.command)
+            {
+                if (_selectedTextureKeys.Contains(item.Key)) _selectedTextureKeys.Remove(item.Key);
+                else _selectedTextureKeys.Add(item.Key);
+                _textureAnchorId = item.Key;
+            }
+            else
+            {
+                _selectedTextureKeys.Clear();
+                _selectedTextureKeys.Add(item.Key);
+                _textureAnchorId = item.Key;
+            }
+            _selectedTextureKey = item.Key;
+            Repaint();
+        }
+
+        private void DrawTextureCard(TextureItem item, List<TextureItem> list, int index)
+        {
+            var selected = _selectedTextureKeys.Contains(item.Key);
+            EditorGUILayout.BeginVertical(CardBox(true, selected));
             var rect = GUILayoutUtility.GetRect(TexThumb, TexThumb, GUILayout.Width(TexThumb));
             var tex = LoadPreviewImage(DiskPath(item.entry, item.file));
             if (tex != null)
@@ -444,17 +775,21 @@ namespace VFXHub
             else
             {
                 EditorGUI.DrawRect(rect, new Color(0.23f, 0.23f, 0.23f));
-                GUI.Label(rect, Path.GetExtension(item.file.relPath), new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter });
+                GUI.Label(rect, Path.GetExtension(item.file.relPath), CenteredMiniLabel);
             }
-            if (selected) GUI.Box(rect, "", new GUIStyle("SelectionRect") { fixedWidth = TexThumb, fixedHeight = TexThumb });
+            if (selected) GUI.Box(rect, "", SelectionOverlay(TexThumb));
             EditorGUILayout.LabelField(Path.GetFileName(item.file.relPath), EditorStyles.boldLabel, GUILayout.Width(TexCardWidth - 18f));
             EditorGUILayout.LabelField("来自「" + item.entry.name + "」", EditorStyles.miniLabel, GUILayout.Width(TexCardWidth - 18f));
             EditorGUILayout.LabelField(tex != null ? $"{tex.width}×{tex.height}" : Path.GetExtension(item.file.relPath).TrimStart('.'), EditorStyles.miniLabel, GUILayout.Width(TexCardWidth - 18f));
-            if (Event.current.type == EventType.MouseDown && rect.Contains(Event.current.mousePosition))
+            var evt = Event.current;
+            if (evt.type == EventType.MouseDown && rect.Contains(evt.mousePosition))
             {
-                _selectedTextureKey = item.Key;
-                Repaint();
+                HandleTextureClick(item, list, index);
+                _dragCandidate = "t:" + item.Key;
+                if (evt.clickCount >= 2) JumpToOwningEntry(item);
             }
+            else if (evt.type == EventType.MouseDrag && _dragCandidate == "t:" + item.Key && rect.Contains(evt.mousePosition))
+                BeginTextureDrag(item);
             EditorGUILayout.EndVertical();
         }
 
@@ -462,7 +797,7 @@ namespace VFXHub
         {
             EditorGUILayout.BeginVertical(GUILayout.Width(_rightWidth));
             _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
-            var item = TextureItems("All").FirstOrDefault(t => t.Key == _selectedTextureKey);
+            var item = AllTextureItems().FirstOrDefault(t => t.Key == _selectedTextureKey);
             if (item == null)
             {
                 GUILayout.Label("点击左侧贴图卡片查看详情。", EditorStyles.wordWrappedLabel);
@@ -507,6 +842,9 @@ namespace VFXHub
                 {
                     _textureMode = false;
                     _selectedEntryId = item.entry.id;
+                    _selectedEntryIds.Clear();
+                    _selectedEntryIds.Add(item.entry.id);
+                    _entryAnchorId = item.entry.id;
                     _importSelection = new HashSet<string>(item.entry.files.Select(f => f.relPath));
                 }
                 EditorGUILayout.EndHorizontal();
@@ -524,7 +862,7 @@ namespace VFXHub
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
             foreach (var suite in _shaderSuites)
             {
-                var status = ShaderSuiteInstaller.GetStatus(suite);
+                var status = SuiteStatus(suite);
                 var selected = suite.id == _selectedSuiteId;
                 var style = new GUIStyle(EditorStyles.label)
                 {
@@ -571,15 +909,17 @@ namespace VFXHub
             }
             else
             {
-                var status = ShaderSuiteInstaller.GetStatus(suite);
+                var status = SuiteStatus(suite);
                 EditorGUILayout.LabelField(suite.displayName, EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("类型", ShaderSuiteCatalog.KindLabel(suite.kind));
                 EditorGUILayout.LabelField("源文件", suite.found ? suite.sourcePath : "缺失（检查上方源路径）", EditorStyles.wordWrappedMiniLabel);
 
-                var compatLevel = ShaderCompat.Level(suite, out var compatNote);
+                var compatInfo = SuiteCompat(suite);
+                var compatLevel = compatInfo.level;
+                var compatNote = compatInfo.note;
                 var prevColor = GUI.contentColor;
                 GUI.contentColor = LevelColor(compatLevel);
-                EditorGUILayout.LabelField($"当前项目（{ShaderCompat.CurrentPipeline()} / Unity {Application.unityVersion}）：{LevelLabel(compatLevel)}" + (string.IsNullOrEmpty(compatNote) ? "" : " " + compatNote), EditorStyles.boldLabel);
+                EditorGUILayout.LabelField($"当前项目（{CurrentPipeline()} / Unity {Application.unityVersion}）：{LevelLabel(compatLevel)}" + (string.IsNullOrEmpty(compatNote) ? "" : " " + compatNote), EditorStyles.boldLabel);
                 GUI.contentColor = prevColor;
                 EditorGUILayout.LabelField("管线要求", suite.pipelineNote, EditorStyles.wordWrappedMiniLabel);
                 EditorGUILayout.LabelField("实测记录", suite.testedNote, EditorStyles.wordWrappedMiniLabel);
@@ -699,17 +1039,9 @@ namespace VFXHub
         private Texture2D LoadPreviewImage(string diskPath)
         {
             var extension = Path.GetExtension(diskPath).ToLowerInvariant();
-            if (extension != ".png" && extension != ".jpg" && extension != ".jpeg") return null;
-            if (!File.Exists(diskPath)) return null;
-            var key = diskPath + File.GetLastWriteTimeUtc(diskPath);
-            if (_previewCache.TryGetValue(key, out var cached)) return cached;
-            var tex = new Texture2D(2, 2);
-            if (ImageConversion.LoadImage(tex, File.ReadAllBytes(diskPath)))
-            {
-                _previewCache[key] = tex;
-                return tex;
-            }
-            _previewCache[key] = null;
+            if (extension == ".tga") return LoadImageCached(diskPath, DecodeTga);
+            if (extension == ".png" || extension == ".jpg" || extension == ".jpeg")
+                return LoadImageCached(diskPath, DecodeBitmap);
             return null;
         }
 
@@ -748,11 +1080,25 @@ namespace VFXHub
             return label;
         }
 
-        private static string Summary(EntryManifest entry)        {
-            var summary = string.Join(" · ", GroupOrder
-                .Select(g => (g, n: entry.files.Count(f => TypeGroup(f.assetType) == g)))
-                .Where(x => x.n > 0)
-                .Select(x => $"{x.g} {x.n}"));
+        private string SummaryOf(EntryManifest entry)
+        {
+            string cached;
+            if (_summaryCache.TryGetValue(entry.id, out cached)) return cached;
+            cached = Summary(entry);
+            _summaryCache[entry.id] = cached;
+            return cached;
+        }
+
+        private static string Summary(EntryManifest entry)
+        {
+            var counts = new Dictionary<string, int>();
+            foreach (var file in entry.files)
+            {
+                var group = TypeGroup(file.assetType);
+                int value;
+                counts[group] = counts.TryGetValue(group, out value) ? value + 1 : 1;
+            }
+            var summary = string.Join(" · ", GroupOrder.Where(counts.ContainsKey).Select(g => $"{g} {counts[g]}"));
             return string.IsNullOrEmpty(summary) ? "无文件" : summary;
         }
 
@@ -784,10 +1130,10 @@ namespace VFXHub
                 EditorGUILayout.LabelField("文件数", entry.files.Count.ToString());
                 EditorGUILayout.LabelField("外部引用", entry.externalRefs.Count.ToString());
 
-                var summary = Summary(entry);
+                var summary = SummaryOf(entry);
                 EditorGUILayout.LabelField("内容构成", summary);
 
-                var compat = VfxCompatibility.Evaluate(entry);
+                var compat = Compat(entry);
                 var prev = GUI.contentColor;
                 GUI.contentColor = LevelColor(compat.level);
                 EditorGUILayout.LabelField("兼容性：" + LevelLabel(compat.level), EditorStyles.boldLabel);
@@ -796,7 +1142,8 @@ namespace VFXHub
                     EditorGUILayout.HelpBox(message, MessageType.Warning);
 
                 EditorGUILayout.Space();
-                var prefabRel = entry.files.FirstOrDefault(f => f.assetType == "prefab")?.relPath;
+                var prefabRel = entry.rootAssets.FirstOrDefault(r => r.EndsWith(".prefab"))
+                                ?? entry.files.FirstOrDefault(f => f.assetType == "prefab")?.relPath;
                 var inProject = prefabRel != null && File.Exists(Path.GetFullPath(prefabRel));
                 using (new EditorGUI.DisabledScope(!inProject))
                 {
@@ -804,7 +1151,7 @@ namespace VFXHub
                         VfxThumbnailCapture.Request(prefabRel, entry.id);
                 }
                 if (prefabRel != null && !inProject)
-                    EditorGUILayout.HelpBox("源预制体不在当前项目里，无法重新生成预览。", MessageType.Info);
+                    EditorGUILayout.HelpBox($"源预制体（{prefabRel}）不在当前项目里，无法重新生成预览。先把该条目「导入到项目」，或用「批量入库」从项目里入库。", MessageType.Info);
 
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("导入文件勾选（按类型分组，可单独提取）", EditorStyles.boldLabel);
@@ -845,6 +1192,9 @@ namespace VFXHub
                 EditorGUILayout.EndHorizontal();
 
                 EditorGUILayout.Space();
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("打开库文件夹（可从资源管理器拖进项目）", EditorStyles.miniButton))
+                    EditorUtility.RevealInFinder(VfxLibrary.EntryFolder(entry.id) + Path.DirectorySeparatorChar);
                 var prevDeleteColor = GUI.contentColor;
                 GUI.contentColor = new Color(0.95f, 0.45f, 0.4f);
                 if (GUILayout.Button("删除该条目", EditorStyles.miniButton))
@@ -855,11 +1205,14 @@ namespace VFXHub
                     {
                         VfxLibrary.DeleteEntry(entry.id);
                         _selectedEntryId = null;
+                        _selectedEntryIds.Remove(entry.id);
+                        _entryAnchorId = null;
                         _lastReport = "";
                         Reload();
                     }
                 }
                 GUI.contentColor = prevDeleteColor;
+                EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndScrollView();
             if (!string.IsNullOrEmpty(_lastReport))
@@ -881,6 +1234,118 @@ namespace VFXHub
                               ? "说明：这些资源已按原 GUID 存在于项目中（位置见上），导入器不会重复拷贝，所以导入位置里看不到新文件。想放到指定位置就先删掉项目里原有的再导入。"
                               : report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             AssetDatabase.Refresh();
+        }
+
+        private static string ProjectPathOf(EntryFileRecord file)
+        {
+            if (file == null || string.IsNullOrEmpty(file.guid)) return null;
+            var path = AssetDatabase.GUIDToAssetPath(file.guid);
+            return string.IsNullOrEmpty(path) || !File.Exists(Path.GetFullPath(path)) ? null : path;
+        }
+
+        private void PingEntryPrefab(EntryManifest entry)
+        {
+            var rootRel = entry.rootAssets.FirstOrDefault(r => r.EndsWith(".prefab"))
+                          ?? entry.files.FirstOrDefault(f => f.assetType == "prefab")?.relPath;
+            var record = entry.files.FirstOrDefault(f => f.relPath == rootRel);
+            var path = ProjectPathOf(record);
+            if (path == null)
+            {
+                _lastReport = $"「{entry.name}」的预制体还不在当前项目里（{rootRel ?? "无预制体"}）。点「导入全部」后即可在 Project 中定位。";
+                Repaint();
+                return;
+            }
+            var obj = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path);
+            if (obj == null) return;
+            Selection.activeObject = obj;
+            EditorGUIUtility.PingObject(obj);
+        }
+
+        private void BeginEntryDrag(EntryManifest entry)
+        {
+            _dragCandidate = null;
+            var rootRel = entry.rootAssets.FirstOrDefault(r => r.EndsWith(".prefab"))
+                          ?? entry.files.FirstOrDefault(f => f.assetType == "prefab")?.relPath;
+            var path = ProjectPathOf(entry.files.FirstOrDefault(f => f.relPath == rootRel));
+            if (path == null)
+            {
+                _lastReport = $"「{entry.name}」尚未导入当前项目，无法拖出。可先点「导入全部」，或点「打开库文件夹」后从资源管理器把文件夹拖进 Project（GUID 会保留）。";
+                Repaint();
+                return;
+            }
+            var obj = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path);
+            if (obj == null) return;
+            DragAndDrop.PrepareStartDrag();
+            DragAndDrop.objectReferences = new UnityEngine.Object[] { obj };
+            DragAndDrop.StartDrag("VFX Hub：" + entry.name);
+            Event.current.Use();
+        }
+
+        private void BeginTextureDrag(TextureItem item)
+        {
+            _dragCandidate = null;
+            var path = ProjectPathOf(item.file);
+            if (path == null)
+            {
+                _lastReport = $"贴图「{Path.GetFileName(item.file.relPath)}」还不在当前项目里，无法拖出。可点「导入这张到项目」，或双击卡片回到所属特效条目。";
+                Repaint();
+                return;
+            }
+            var obj = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path);
+            if (obj == null) return;
+            DragAndDrop.PrepareStartDrag();
+            DragAndDrop.objectReferences = new UnityEngine.Object[] { obj };
+            DragAndDrop.StartDrag("VFX Hub：" + Path.GetFileName(item.file.relPath));
+            Event.current.Use();
+        }
+
+        private void JumpToOwningEntry(TextureItem item)
+        {
+            _textureMode = false;
+            _selectedEntryId = item.entry.id;
+            _selectedEntryIds.Clear();
+            _selectedEntryIds.Add(item.entry.id);
+            _entryAnchorId = item.entry.id;
+            _importSelection = new HashSet<string>(item.entry.files.Select(f => f.relPath));
+            _search = "";
+            PingEntryPrefab(item.entry);
+            Repaint();
+        }
+
+        private void DeleteSelectedEntries()
+        {
+            var ids = _selectedEntryIds.ToList();
+            var names = ids.Select(id => _entries.FirstOrDefault(e => e.id == id)?.name ?? id).ToList();
+            var preview = string.Join("、", names.Take(8)) + (names.Count > 8 ? $" 等 {names.Count} 个" : "");
+            if (!EditorUtility.DisplayDialog("批量删除条目",
+                    $"将从资源库删除 {names.Count} 个条目：\n{preview}\n\n项目里已导入的内容不受影响。继续？",
+                    "删除", "取消"))
+                return;
+            foreach (var id in ids) VfxLibrary.DeleteEntry(id);
+            _selectedEntryIds.Clear();
+            _entryAnchorId = null;
+            _selectedEntryId = null;
+            _lastReport = $"已删除 {names.Count} 个条目。";
+            Reload();
+        }
+
+        private void DeleteSelectedTextures()
+        {
+            var items = TextureItems("All").Where(t => _selectedTextureKeys.Contains(t.Key)).ToList();
+            if (items.Count == 0) { ClearTextureSelection(); return; }
+            var preview = string.Join("、", items.Select(t => Path.GetFileName(t.file.relPath)).Take(8))
+                          + (items.Count > 8 ? $" 等 {items.Count} 个" : "");
+            if (!EditorUtility.DisplayDialog("批量删除贴图",
+                    $"将从资源库删除 {items.Count} 张贴图文件：\n{preview}\n\n它们会从所属特效条目里移除，之后导入那些特效会缺这些贴图（项目里已导入的内容不受影响）。继续？",
+                    "删除", "取消"))
+                return;
+            foreach (var group in items.GroupBy(t => t.entry.id))
+                VfxLibrary.DeleteFiles(group.Key, group.Select(t => t.file.relPath));
+            _selectedTextureKeys.Clear();
+            _textureAnchorId = null;
+            _selectedTextureKey = null;
+            _lastReport = $"已删除 {items.Count} 张贴图。";
+            Reload();
         }
 
         private void BatchSave()
@@ -971,6 +1436,7 @@ namespace VFXHub
                         });
                     }
                 }
+                manifest.rootAssets.AddRange(VfxLibrary.DetectRootPrefabs(folder, manifest.files));
                 VfxLibrary.WriteManifest(manifest);
             }
             VfxLibrary.RebuildIndex();
