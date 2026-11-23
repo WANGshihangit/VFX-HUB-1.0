@@ -116,6 +116,13 @@ namespace VFXHub
         {
             var index = new LibraryIndex();
             foreach (var manifest in ListEntries())
+            {
+                var detected = PipelineDetector.DetectOffline(manifest, EntryFolder(manifest.id));
+                if (string.Join(",", detected) != string.Join(",", manifest.pipeline))
+                {
+                    manifest.pipeline = detected;
+                    WriteManifest(manifest);
+                }
                 index.entries.Add(new IndexEntry
                 {
                     id = manifest.id,
@@ -125,6 +132,7 @@ namespace VFXHub
                     addedAt = manifest.savedAt,
                     updatedAt = manifest.savedAt
                 });
+            }
             SaveIndex(index);
         }
     }

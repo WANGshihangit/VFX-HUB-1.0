@@ -17,6 +17,8 @@ namespace VFXHub
 
         private static readonly List<Pending> Queue = new List<Pending>();
 
+        public static System.Action OnCaptured;
+
         static VfxThumbnailCapture()
         {
             EditorApplication.update += Process;
@@ -53,6 +55,7 @@ namespace VFXHub
                 File.WriteAllBytes(dest, png);
                 manifest.thumbnail = "thumb.png";
                 VfxLibrary.WriteManifest(manifest);
+                OnCaptured?.Invoke();
             }
         }
 

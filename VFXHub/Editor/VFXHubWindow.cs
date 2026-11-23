@@ -33,7 +33,19 @@ namespace VFXHub
             window.minSize = new Vector2(720f, 480f);
         }
 
-        private void OnEnable() => Reload();
+        private void OnEnable()
+        {
+            VfxThumbnailCapture.OnCaptured += OnThumbCaptured;
+            Reload();
+        }
+
+        private void OnDisable() => VfxThumbnailCapture.OnCaptured -= OnThumbCaptured;
+
+        private void OnThumbCaptured()
+        {
+            Reload();
+            Repaint();
+        }
 
         private void Reload()
         {
@@ -161,6 +173,7 @@ namespace VFXHub
             }
             if (selected) GUI.Box(rect, "", new GUIStyle("SelectionRect") { fixedWidth = ThumbSize, fixedHeight = ThumbSize });
             EditorGUILayout.LabelField(entry.name, EditorStyles.boldLabel, GUILayout.Width(CardWidth - 20f));
+            EditorGUILayout.LabelField(Summary(entry), EditorStyles.miniLabel, GUILayout.Width(CardWidth - 20f));
             var compat = VfxCompatibility.Evaluate(entry);
             var prevColor = GUI.contentColor;
             GUI.contentColor = LevelColor(compat.level);
@@ -234,6 +247,15 @@ namespace VFXHub
             }
         }
 
+        private static string Summary(EntryManifest entry)
+        {
+            var summary = string.Join(" · ", GroupOrder
+                .Select(g => (g, n: entry.files.Count(f => TypeGroup(f.assetType) == g)))
+                .Where(x => x.n > 0)
+                .Select(x => $"{x.g} {x.n}"));
+            return string.IsNullOrEmpty(summary) ? "无文件" : summary;
+        }
+
         private void DrawDetails()
         {
             EditorGUILayout.BeginVertical(GUILayout.Width(300f));
@@ -253,10 +275,7 @@ namespace VFXHub
                 EditorGUILayout.LabelField("文件数", entry.files.Count.ToString());
                 EditorGUILayout.LabelField("外部引用", entry.externalRefs.Count.ToString());
 
-                var summary = string.Join(" · ", GroupOrder
-                    .Select(g => (g, n: entry.files.Count(f => TypeGroup(f.assetType) == g)))
-                    .Where(x => x.n > 0)
-                    .Select(x => $"{x.g} {x.n}"));
+                var summary = Summary(entry);
                 EditorGUILayout.LabelField("内容构成", summary);
 
                 var compat = VfxCompatibility.Evaluate(entry);
@@ -306,8 +325,9 @@ namespace VFXHub
 
         private void DoImport(EntryManifest entry, HashSet<string> selection)
         {
-            var report = VfxImporter.ImportEntry(entry.id, _targetFolder + "/" + Sanitize(entry.name), selection);
-            _lastReport = $"导入={report.imported.Count} 复用={report.reused.Count} 跳过={report.skipped.Count}\n" +
+            var dest = _targetFolder + "/" + Sanitize(entry.name);
+            var report = VfxImporter.ImportEntry(entry.id, dest, selection);
+            _lastReport = $"导入位置：{dest}\n导入={report.imported.Count} 复用={report.reused.Count} 跳过={report.skipped.Count}\n" +
                           (report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             AssetDatabase.Refresh();
         }
