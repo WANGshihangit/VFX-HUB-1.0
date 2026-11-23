@@ -1,10 +1,28 @@
-shader/
-VFXLibrary/
+# 第三方付费资产与本地数据：仓库里只保留空目录骨架 + 说明，内容永不提交
+shader/*
+!shader/.gitkeep
+!shader/README.md
+
+VFXLibrary/*
+!VFXLibrary/README.md
+!VFXLibrary/entries
+VFXLibrary/entries/*
+!VFXLibrary/entries/.gitkeep
+!VFXLibrary/incoming
+VFXLibrary/incoming/*
+!VFXLibrary/incoming/.gitkeep
+
+# 任何位置的 .unitypackage 一律禁止提交（防手滑）
+*.unitypackage
+
+# 本地日志与打包产物
 logs/
+/dist/
 *.log
+
+# Unity 工程残留
 /Library/
 /Temp/
 /obj/
 /Bin/
 /.vs/
-*.unitypackage
