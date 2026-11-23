@@ -18,57 +18,22 @@ logs/                本地批处理自检日志（不入库）
 
 ## 安装
 
-两种做法。**推荐方法一，完全不用手打路径，别人拿到包也用这个。**
-
-### 方法一：用 Package Manager 界面装（推荐）
+**只用一种方法：Unity 自带的 Package Manager 界面装。不用改任何 JSON，也不用管路径怎么写。**
 
 1. 打开你的 Unity 工程
 2. 菜单 **Window → Package Manager**
 3. 左上角 **`+` → Add package from disk...**
-4. 在文件对话框里选中你的 `VFXHub/package.json`
-5. 完成 —— Unity 自己写依赖、自己编译，菜单出现 **Window → VFX Hub**
+4. 在文件对话框里选中插件文件夹里的 `VFXHub/package.json`
+5. 点「打开」，Unity 自动登记依赖、自动编译
 
-全程不用碰任何 JSON，也不存在把路径写错的可能。
+完成后菜单出现 **Window → VFX Hub**，点开即用。
 
-### 方法二：手改 manifest（要一次配多个工程时才用）
-
-打开工程的 `Packages/manifest.json`，在 `"dependencies": { ... }` 里加一行：
-
-```json
-"com.wangshihan.vfxhub": "file:你的VFXHub文件夹路径"
-```
-
-这一行分两半，**只有右半需要你改**：
-
-| 哪一半 | 内容 | 要不要动 |
-|---|---|---|
-| 冒号左边 | `"com.wangshihan.vfxhub"` | **永远不要改**。这是插件的包名，写在 `VFXHub/package.json` 里，全世界所有人都一样 |
-| 冒号右边 | `"file:..."` | **只改这里**，换成你自己电脑上 `VFXHub` 文件夹的实际位置 |
-
-右边那个路径怎么拿到（30 秒）：
-
-1. 用资源管理器打开到 `VFXHub` 文件夹里面（双击进去，停在它内部）
-2. 点一下上方地址栏，路径整条变蓝，`Ctrl+C` 复制
-3. 粘贴到 `file:` 后面，把它里面所有的 `\` 改成 `/`
-
-三个人、三台机器的完整例子（左边那串都一样，只有右边不同）：
-
-| 他复制到的路径 | 那一行最终写成 |
-|---|---|
-| `D:\effect plugin\VFXHub` | `"com.wangshihan.vfxhub": "file:D:/effect plugin/VFXHub"` |
-| `E:\Tools\VFX-HUB\VFXHub` | `"com.wangshihan.vfxhub": "file:E:/Tools/VFX-HUB/VFXHub"` |
-| `C:\Users\me\Desktop\VFX-HUB-v0.1\VFXHub` | `"com.wangshihan.vfxhub": "file:C:/Users/me/Desktop/VFX-HUB-v0.1/VFXHub"` |
-
-三条规则：
-
-- **盘符随你**，C 盘 D 盘 U 盘都行，Unity 不挑
-- **必须正斜杠 `/`**：`manifest.json` 是 JSON 文件，`\` 在 JSON 里是转义符的起始，`\e` 这类是非法转义，Unity 解析出来就是错路径
-- **结尾要有 `VFXHub`** 这一层（插件文件夹本身），不是它的上一层
+包名、路径的斜杠方向、`packages-lock.json` 全部由 Unity 处理，所以没有写错的可能。第一次编译要等十几秒。
 
 ### 拿到 zip 的人怎么装
 
 1. 下载 `VFX-HUB-v0.1.zip`，解压到任意位置（比如 `E:\Tools\VFX-HUB-v0.1`）
-2. 用**方法一**装：Package Manager → `+` → Add package from disk → 选 `E:\Tools\VFX-HUB-v0.1\VFXHub\package.json`
+2. 按上面 5 步装，第 4 步选到 `E:\Tools\VFX-HUB-v0.1\VFXHub\package.json`
 3. 回 Unity 等编译完 → 菜单 **Window → VFX Hub**，点开就能用
 
 注意：zip 里的 `VFXLibrary`（特效库）和 `shader`（第三方 shader 包）是**空槽位**，只有说明文件。特效资源要另外把 `VFXLibrary` 文件夹拷给他，shader 包要他自己有授权才行。
@@ -79,7 +44,28 @@ logs/                本地批处理自检日志（不入库）
 2. 脚本编译完成后菜单出现 **Window → VFX Hub**
 3. 第一次打开窗口，插件自动创建资源库骨架：`VFXLibrary/entries/` 和 `VFXLibrary/index.json`；shader 槽位默认也在插件旁边（`VFXHub/../shader`），窗口里都能改路径并一键重置默认
 
-卸载：删掉那一行，Unity 重新解析依赖即可，工程里不留任何文件。
+卸载：**Window → Package Manager** → 左侧切到 **In Project** → 选中 **VFX Hub** → 右下角 **Remove**。工程里不会留下任何文件。
+
+### 附：手改 manifest（只有要一次配多个工程时才需要）
+
+正常情况用不着这节，上面的界面法更省事。
+
+在工程的 `Packages/manifest.json` 的 `"dependencies": { ... }` 里加一行：
+
+```json
+"com.wangshihan.vfxhub": "file:D:/effect plugin/VFXHub"
+```
+
+| 哪一半 | 内容 | 要不要动 |
+|---|---|---|
+| 冒号左边 | `"com.wangshihan.vfxhub"` | **永远不要改**。这是插件的包名，写死在 `VFXHub/package.json` 的 `"name"` 字段里，和用户名、设备、路径都无关，所有人一样 |
+| 冒号右边 | `"file:..."` | **只改这里**，换成你自己电脑上 `VFXHub` 文件夹的实际位置 |
+
+右边路径怎么拿：资源管理器双击进 `VFXHub` 文件夹 → 点一下上方地址栏（整条路径变蓝）→ `Ctrl+C` → 粘到 `file:` 后面 → 把里面所有 `\` 换成 `/`。
+
+例：`D:\effect plugin\VFXHub` → `"file:D:/effect plugin/VFXHub"`；`E:\Tools\VFX-HUB\VFXHub` → `"file:E:/Tools/VFX-HUB/VFXHub"`。
+
+必须正斜杠的原因：`manifest.json` 是 JSON，`\` 是转义符起始，`\e` 这类是非法转义，Unity 解析出来就是错路径。结尾要包含 `VFXHub` 这一层。
 
 ### 为什么这么设计
 
