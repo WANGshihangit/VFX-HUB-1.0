@@ -8,6 +8,8 @@ namespace VFXHub
     [InitializeOnLoad]
     public static class VfxThumbnailCapture
     {
+        private const int PreviewLayer = 26;
+
         private class Pending
         {
             public string assetPath;
@@ -43,63 +45,106 @@ namespace VFXHub
             OnCaptured?.Invoke();
         }
 
-        private static byte[] RenderPreviewPng(string assetPath)
+        internal static byte[] RenderPreviewPng(string assetPath)
         {
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
-            if (source == null) return null;
-            var preview = new PreviewRenderUtility();
+            if (source == null)
+            {
+                Debug.LogWarning($"[VFXHub] 预览失败：找不到预制体 {assetPath}");
+                return null;
+            }
+
             GameObject instance = null;
+            GameObject cameraGo = null;
+            GameObject lightGo = null;
+            var rt = RenderTexture.GetTemporary(256, 256, 24);
             try
             {
                 instance = (GameObject)Object.Instantiate(source);
                 instance.hideFlags = HideFlags.HideAndDontSave;
-                preview.AddSingleGO(instance);
+                SetLayerRecursively(instance, PreviewLayer);
+
                 foreach (var system in instance.GetComponentsInChildren<ParticleSystem>(true))
-                    system.Simulate(1.5f, true, false);
+                    system.Simulate(1.2f, true, true);
+
                 var renderers = instance.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length == 0) return null;
+                if (renderers.Length == 0)
+                {
+                    Debug.LogWarning($"[VFXHub] 预览失败：{assetPath} 没有任何 Renderer");
+                    return null;
+                }
                 var bounds = renderers[0].bounds;
                 foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
                 var center = bounds.center;
                 var radius = Mathf.Max(bounds.extents.magnitude, 0.5f);
-                var camera = preview.camera;
+
+                cameraGo = EditorUtility.CreateGameObjectWithHideFlags("VfxPreviewCam", HideFlags.HideAndDontSave, typeof(Camera));
+                cameraGo.layer = PreviewLayer;
+                var camera = cameraGo.GetComponent<Camera>();
                 camera.clearFlags = CameraClearFlags.SolidColor;
                 camera.backgroundColor = new Color(0.22f, 0.22f, 0.22f, 1f);
                 camera.nearClipPlane = 0.01f;
                 camera.farClipPlane = radius * 10f + 10f;
-                camera.transform.position = center + new Vector3(radius, radius * 0.6f, -radius * 2.2f);
+                camera.cullingMask = 1 << PreviewLayer;
+                camera.transform.position = center + new Vector3(radius * 0.5f, radius * 0.35f, -radius * 1.2f);
                 camera.transform.LookAt(center);
-                foreach (var light in preview.lights)
-                    light.intensity = 1.2f;
-                preview.BeginPreview(new Rect(0, 0, 256, 256), GUIStyle.none);
-                preview.Render();
-                var texture = preview.EndPreview();
-                if (texture == null) return null;
-                var readable = ToReadable(texture);
-                if (readable == null) return null;
+                camera.targetTexture = rt;
+
+                lightGo = EditorUtility.CreateGameObjectWithHideFlags("VfxPreviewLight", HideFlags.HideAndDontSave, typeof(Light));
+                lightGo.layer = PreviewLayer;
+                var light = lightGo.GetComponent<Light>();
+                light.type = LightType.Directional;
+                light.intensity = 1.2f;
+                light.cullingMask = 1 << PreviewLayer;
+                lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+
+                camera.Render();
+
+                RenderTexture.active = rt;
+                var readable = new Texture2D(256, 256, TextureFormat.RGBA32, false);
+                readable.ReadPixels(new Rect(0, 0, 256, 256), 0, 0);
+                readable.Apply();
+                RenderTexture.active = null;
+
+                var pixels = readable.GetPixels();
+                var uniform = true;
+                for (int i = 1; i < pixels.Length; i++)
+                {
+                    var d = pixels[i] - pixels[0];
+                    if (d.r * d.r + d.g * d.g + d.b * d.b > 1e-6f)
+                    {
+                        uniform = false;
+                        break;
+                    }
+                }
+                if (uniform)
+                {
+                    Debug.LogWarning($"[VFXHub] 预览失败：渲染结果为纯色。renderers={renderers.Length} bounds.center={center} bounds.size={bounds.size}");
+                    Object.DestroyImmediate(readable);
+                    return null;
+                }
                 var png = readable.EncodeToPNG();
                 Object.DestroyImmediate(readable);
                 return png;
             }
             finally
             {
-                preview.Cleanup();
+                if (cameraGo != null)
+                {
+                    var cam = cameraGo.GetComponent<Camera>();
+                    if (cam != null) cam.targetTexture = null;
+                }
+                RenderTexture.ReleaseTemporary(rt);
                 if (instance != null) Object.DestroyImmediate(instance);
+                if (cameraGo != null) Object.DestroyImmediate(cameraGo);
+                if (lightGo != null) Object.DestroyImmediate(lightGo);
             }
         }
 
-        private static Texture2D ToReadable(Texture source)
+        private static void SetLayerRecursively(GameObject target, int layer)
         {
-            var render = RenderTexture.GetTemporary(source.width, source.height);
-            Graphics.Blit(source, render);
-            var previous = RenderTexture.active;
-            RenderTexture.active = render;
-            var readable = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
-            readable.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0);
-            readable.Apply();
-            RenderTexture.active = previous;
-            RenderTexture.ReleaseTemporary(render);
-            return readable;
+            foreach (var transform in target.GetComponentsInChildren<Transform>(true))
+                transform.gameObject.layer = layer;
         }
     }
 }
