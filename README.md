@@ -18,25 +18,43 @@ logs/                本地批处理自检日志（不入库）
 
 ## 安装
 
-**只需要做一件事**：在目标工程的 `Packages/manifest.json` 的 `dependencies` 里加一行——
+打开要用插件的 Unity 工程，编辑它的 `Packages/manifest.json`，在 `"dependencies": { ... }` 里加一行：
 
 ```json
 "com.wangshihan.vfxhub": "file:D:/effect plugin/VFXHub"
 ```
 
-或者走界面：**Window → Package Manager → 左上角 `+` → Add package from disk**，选中 `VFXHub/package.json`，Unity 会替你写这一行。
+这一行的含义就是「**插件代码放在磁盘哪里**」，所以路径不是固定值，填你自己放 `VFXHub` 文件夹的位置：
 
-加完之后全部自动：
+| 你把 VFXHub 放在哪 | 这一行就写什么 |
+|---|---|
+| `D:\effect plugin\VFXHub`（本机现状） | `"file:D:/effect plugin/VFXHub"` |
+| `E:\Tools\VFX-HUB\VFXHub` | `"file:E:/Tools/VFX-HUB/VFXHub"` |
+| `C:\Users\me\Desktop\VFX-HUB-v0.1\VFXHub` | `"file:C:/Users/me/Desktop/VFX-HUB-v0.1/VFXHub"` |
+
+三条规则：
+
+- **盘符随你**，C 盘 D 盘 E 盘都行，Unity 不挑
+- **全部写正斜杠 `/`**，不要写 `\`。因为 `manifest.json` 是 JSON 文件，`\` 在 JSON 里是转义符的起始，`\e` 这类是非法转义，Unity 解析出来就是错路径
+- 结尾是 `VFXHub`（插件文件夹本身），不是它的上一层目录
+
+不想改文件也可以走界面：**Window → Package Manager → 左上角 `+` → Add package from disk**，选中 `VFXHub/package.json`，Unity 替你写这一行。
+
+### 拿到 zip 的人怎么装
+
+1. 下载 `VFX-HUB-v0.1.zip`，解压到任意位置（比如 `E:\Tools\VFX-HUB-v0.1`）
+2. 打开自己的 Unity 工程，按上面的表格加那一行，路径写成 `E:/Tools/VFX-HUB-v0.1/VFXHub`
+3. 回 Unity 等编译完，菜单出现 **Window → VFX Hub**，点开就能用
+
+注意：zip 里的 `VFXLibrary`（特效库）和 `shader`（第三方 shader 包）是**空槽位**，只有说明文件。特效资源要另外把 `VFXLibrary` 文件夹拷给他，shader 包要他自己有授权才行。
+
+### 加完之后，剩下的全自动
 
 1. Unity 自己把这条依赖写进 `Packages/packages-lock.json`（`"source": "local"`），不需要手动维护
 2. 脚本编译完成后菜单出现 **Window → VFX Hub**
-3. 第一次打开窗口，插件自动创建资源库骨架：`VFXLibrary/entries/` 和 `VFXLibrary/index.json`
+3. 第一次打开窗口，插件自动创建资源库骨架：`VFXLibrary/entries/` 和 `VFXLibrary/index.json`；shader 槽位默认也在插件旁边（`VFXHub/../shader`），窗口里都能改路径并一键重置默认
 
-唯一前提：`D:/effect plugin/VFXHub` 这个路径真实存在。路径必须写**正斜杠** `/`：`manifest.json` 是 JSON 文件，反斜杠 `\` 在 JSON 里是转义符起始，`D:\effect` 会被当成非法转义序列（`\e`），Unity 解析依赖时拿到的就是错的路径。
-
-发给别人时：让对方把 `VFXHub/` 解压到他自己任意位置，然后填**他自己那个位置**的路径。库和 shader 槽位默认落在 `VFXHub/../VFXLibrary` 和 `VFXHub/../shader`，插件窗口里都可以改路径并一键重置默认。
-
-卸载：删掉那一行，Unity 重新解析依赖即可，不会在工程里留下任何文件。
+卸载：删掉那一行，Unity 重新解析依赖即可，工程里不留任何文件。
 
 ### 为什么这么设计
 
