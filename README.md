@@ -32,7 +32,7 @@ logs/                本地批处理自检日志（不入库）
 2. 脚本编译完成后菜单出现 **Window → VFX Hub**
 3. 第一次打开窗口，插件自动创建资源库骨架：`VFXLibrary/entries/` 和 `VFXLibrary/index.json`
 
-唯一前提：`D:/effect plugin/VFXHub` 这个路径真实存在。路径里用**正斜杠** `/`（Unity 的包解析按 URL 风格处理路径，反斜杠在某些版本会被当转义）。
+唯一前提：`D:/effect plugin/VFXHub` 这个路径真实存在。路径必须写**正斜杠** `/`：`manifest.json` 是 JSON 文件，反斜杠 `\` 在 JSON 里是转义符起始，`D:\effect` 会被当成非法转义序列（`\e`），Unity 解析依赖时拿到的就是错的路径。
 
 发给别人时：让对方把 `VFXHub/` 解压到他自己任意位置，然后填**他自己那个位置**的路径。库和 shader 槽位默认落在 `VFXHub/../VFXLibrary` 和 `VFXHub/../shader`，插件窗口里都可以改路径并一键重置默认。
 
