@@ -86,7 +86,7 @@ namespace VFXHub
             if (_unindexed.Count > 0)
                 EditorGUILayout.HelpBox($"检测到 {_unindexed.Count} 个库内未索引文件夹（在 Unity 之外拷入）。确认内容后可点「收编外部文件夹」。", MessageType.Warning);
             if (_incomingPackages.Count > 0)
-                EditorGUILayout.HelpBox($"检测到 {_incomingPackages.Count} 个投递进来的 .unitypackage（在库的 incoming 文件夹里）。点「解包unitypackage入库」直接解成库条目。", MessageType.Info);
+                EditorGUILayout.HelpBox($"检测到 {_incomingPackages.Count} 个投递进来的 .unitypackage（在库的 incoming 文件夹里）。点「解包unitypackage入库」直接解成库条目；一个包含多个特效时会自动按预制体拆成多个条目。", MessageType.Info);
             EditorGUILayout.BeginHorizontal();
             if (_shaderMode)
             {

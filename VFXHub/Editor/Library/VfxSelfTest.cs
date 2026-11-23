@@ -33,6 +33,7 @@ namespace VFXHub
                 Assert(VfxLibrary.LoadIndex().entries.Count == 1, "RebuildIndex skips unindexed");
 
                 TestPackageIngest();
+                TestPackageSplit();
 
                 Debug.Log("VFXHUB_SELFTEST PASS");
             }
@@ -81,6 +82,49 @@ namespace VFXHub
             File.Copy(pkg, Path.Combine(incoming, Path.GetFileName(pkg)), true);
             PackageIngestor.IngestAll();
             Assert(Directory.Exists(Path.Combine(VfxLibrary.EntriesPath, name + "-1")), "collision gets -1 suffix");
+        }
+
+        private static void TestPackageSplit()
+        {
+            var root = Path.GetFullPath(Path.Combine(VfxLibrary.PkgRoot, ".."));
+            var candidates = new[]
+            {
+                Path.Combine(root, "water特效.unitypackage"),
+                Path.Combine(root, "Triple-A MOBA spells 2 v3.0.unitypackage")
+            };
+            string pkg = null;
+            foreach (var c in candidates)
+                if (File.Exists(c)) { pkg = c; break; }
+            if (pkg == null)
+            {
+                Debug.Log("VFXHUB_SELFTEST SKIP: package split (no multi-effect package found)");
+                return;
+            }
+
+            foreach (var dir in Directory.GetDirectories(VfxLibrary.EntriesPath))
+                Directory.Delete(dir, true);
+
+            var incoming = PackageIngestor.IncomingPath;
+            Directory.CreateDirectory(incoming);
+            File.Copy(pkg, Path.Combine(incoming, Path.GetFileName(pkg)), true);
+
+            var report = PackageIngestor.IngestAll();
+            Debug.Log("VFXHUB_SELFTEST split report: " + report);
+            Assert(report.Contains("拆出"), "multi-prefab package reports split");
+
+            var folders = VfxLibrary.ListUnindexedFolders();
+            Assert(folders.Count >= 2, $"split produced >=2 entries, got {folders.Count}");
+            var withPrefab = 0;
+            foreach (var folder in folders)
+                if (Directory.GetFiles(Path.Combine(VfxLibrary.EntriesPath, folder), "*.prefab", SearchOption.AllDirectories).Length > 0)
+                    withPrefab++;
+            Assert(withPrefab >= 2, $"at least 2 entries contain a prefab, got {withPrefab}");
+            foreach (var folder in folders)
+            {
+                var files = Directory.GetFiles(Path.Combine(VfxLibrary.EntriesPath, folder), "*", SearchOption.AllDirectories);
+                Assert(files.Length > 0, $"entry {folder} not empty");
+                Debug.Log($"VFXHUB_SELFTEST split entry: {folder} ({files.Length} files incl. metas)");
+            }
         }
 
         private static void Assert(bool condition, string label)
