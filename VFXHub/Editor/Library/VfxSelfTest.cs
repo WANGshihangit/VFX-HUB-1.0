@@ -32,6 +32,8 @@ namespace VFXHub
                 VfxLibrary.RebuildIndex();
                 Assert(VfxLibrary.LoadIndex().entries.Count == 1, "RebuildIndex skips unindexed");
 
+                TestPackageIngest();
+
                 Debug.Log("VFXHUB_SELFTEST PASS");
             }
             finally
@@ -39,6 +41,46 @@ namespace VFXHub
                 EditorPrefs.DeleteKey(VfxSettings.LibraryPathKey);
                 if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true);
             }
+        }
+
+        private static void TestPackageIngest()
+        {
+            var srcDir = VfxLibrary.DefaultShaderSourcePath;
+            if (!Directory.Exists(srcDir))
+            {
+                Debug.Log("VFXHUB_SELFTEST SKIP: package ingest (shader dir missing)");
+                return;
+            }
+            var pkgs = Directory.GetFiles(srcDir, "*.unitypackage");
+            if (pkgs.Length == 0)
+            {
+                Debug.Log("VFXHUB_SELFTEST SKIP: package ingest (no unitypackage found)");
+                return;
+            }
+            var pkg = pkgs[0];
+            foreach (var p in pkgs)
+                if (new FileInfo(p).Length < new FileInfo(pkg).Length) pkg = p;
+            var name = Path.GetFileNameWithoutExtension(pkg);
+
+            var incoming = PackageIngestor.IncomingPath;
+            Directory.CreateDirectory(incoming);
+            File.Copy(pkg, Path.Combine(incoming, Path.GetFileName(pkg)), true);
+
+            var report = PackageIngestor.IngestAll();
+            Debug.Log("VFXHUB_SELFTEST ingest report: " + report);
+            Assert(PackageIngestor.ListIncoming().Count == 0, "incoming drained after ingest");
+            Assert(File.Exists(Path.Combine(incoming, "processed", Path.GetFileName(pkg))), "processed package kept");
+            var entryDir = Path.Combine(VfxLibrary.EntriesPath, name);
+            Assert(Directory.Exists(entryDir), "entry folder extracted");
+            var metas = Directory.GetFiles(entryDir, "*.meta", SearchOption.AllDirectories);
+            Assert(Directory.GetFiles(entryDir, "*", SearchOption.AllDirectories).Length > metas.Length, "extracted files present");
+            var unindexed = VfxLibrary.ListUnindexedFolders();
+            Assert(unindexed.Contains(name), "extracted entry shows as unindexed");
+            Assert(report.Contains("条目"), "report mentions created entry");
+
+            File.Copy(pkg, Path.Combine(incoming, Path.GetFileName(pkg)), true);
+            PackageIngestor.IngestAll();
+            Assert(Directory.Exists(Path.Combine(VfxLibrary.EntriesPath, name + "-1")), "collision gets -1 suffix");
         }
 
         private static void Assert(bool condition, string label)

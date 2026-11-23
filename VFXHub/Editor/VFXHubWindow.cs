@@ -43,6 +43,7 @@ namespace VFXHub
         private List<ShaderSuite> _shaderSuites = new List<ShaderSuite>();
         private List<string> _shaderUsers = new List<string>();
         private string _shaderUsersFor;
+        private List<string> _incomingPackages = new List<string>();
         private readonly Dictionary<string, Texture2D> _previewCache = new Dictionary<string, Texture2D>();
         private readonly Dictionary<string, string> _shaderPipeCache = new Dictionary<string, string>();
         private string _guidMapEntryId;
@@ -75,6 +76,7 @@ namespace VFXHub
             VfxLibrary.EnsureStructure();
             _entries = VfxLibrary.ListEntries();
             _unindexed = VfxLibrary.ListUnindexedFolders();
+            _incomingPackages = PackageIngestor.ListIncoming();
             _shaderSuites = ShaderSuiteCatalog.Discover();
         }
 
@@ -83,6 +85,8 @@ namespace VFXHub
             DrawToolbar();
             if (_unindexed.Count > 0)
                 EditorGUILayout.HelpBox($"检测到 {_unindexed.Count} 个库内未索引文件夹（在 Unity 之外拷入）。确认内容后可点「收编外部文件夹」。", MessageType.Warning);
+            if (_incomingPackages.Count > 0)
+                EditorGUILayout.HelpBox($"检测到 {_incomingPackages.Count} 个投递进来的 .unitypackage（在库的 incoming 文件夹里）。点「解包unitypackage入库」直接解成库条目。", MessageType.Info);
             EditorGUILayout.BeginHorizontal();
             if (_shaderMode)
             {
@@ -138,6 +142,8 @@ namespace VFXHub
             }
             if (_unindexed.Count > 0 && GUILayout.Button("收编外部文件夹", EditorStyles.toolbarButton, GUILayout.Width(110f)))
                 AdoptUnindexed();
+            if (_incomingPackages.Count > 0 && GUILayout.Button("解包unitypackage入库", EditorStyles.toolbarButton, GUILayout.Width(150f)))
+                IngestPackages();
             if (DrawModeTab("特效库", !_textureMode && !_shaderMode)) { _textureMode = false; _shaderMode = false; }
             if (DrawModeTab("纹理墙", _textureMode && !_shaderMode)) { _textureMode = true; _shaderMode = false; }
             if (DrawModeTab("Shader库", _shaderMode)) { _shaderMode = true; _textureMode = false; }
@@ -951,6 +957,14 @@ namespace VFXHub
             }
             VfxLibrary.RebuildIndex();
             Reload();
+        }
+
+        private void IngestPackages()
+        {
+            var report = PackageIngestor.IngestAll();
+            Reload();
+            AdoptUnindexed();
+            _lastReport = string.IsNullOrEmpty(report) ? "incoming 里没有可解包的 .unitypackage。" : $"unitypackage 投递处理：\n{report}";
         }
 
         private static string Sanitize(string name) => string.Join("_", name.Split(Path.GetInvalidFileNameChars()));

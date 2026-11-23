@@ -47,9 +47,9 @@ namespace VFXHub
                 AssetDatabase.Refresh();
                 CreateConflictAsset(pack.entryId, png.relPath);
                 var third = VfxImporter.ImportEntry(pack.entryId, ImportFolder);
-                VfxPackagerSelfTest.Assert(third.skipped.Contains(png.relPath), "conflicting GUID skipped");
+                VfxPackagerSelfTest.Assert(third.skipped.Any(s => s.StartsWith(png.relPath)), "conflicting GUID skipped");
                 VfxPackagerSelfTest.Assert(third.imported.Count == manifest.files.Count - 1, "remaining files still imported");
-                VfxPackagerSelfTest.Assert(third.warnings.Any(w => w.Contains("GUID conflict")), "conflict warning present");
+                VfxPackagerSelfTest.Assert(third.warnings.Any(w => w.Contains("GUID 冲突")), "conflict warning present");
 
                 Debug.Log("VFXHUB_IMPORTTEST PASS");
             }
