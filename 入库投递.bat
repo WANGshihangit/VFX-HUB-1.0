@@ -21,7 +21,7 @@ for %%I in ("%~1") do set "EXT=%%~xI"
 
 if /I "!EXT!"==".unitypackage" (
   if not exist "%INCOMING%" mkdir "%INCOMING%"
-  copy /Y "!SRC!" "%INCOMING%\" >/dev/null
+  copy /Y "!SRC!" "%INCOMING%" >nul
   if errorlevel 1 (
     echo [失败] 拷贝出错：!SRC!
   ) else (
@@ -30,7 +30,7 @@ if /I "!EXT!"==".unitypackage" (
   goto next
 )
 
-dir /a:d "!SRC!" >/dev/null 2>&1
+dir /a:d "!SRC!" >nul 2>&1
 if errorlevel 1 (
   echo [跳过] 既不是文件夹也不是 .unitypackage：!SRC!
   goto next
@@ -45,7 +45,7 @@ if exist "!DEST!" (
   goto dup
 )
 
-robocopy "!SRC!" "!DEST!\files\Assets\!NAME!" /E /NFL /NDL /NJH /NJS >/dev/null
+robocopy "!SRC!" "!DEST!\files\Assets\!NAME!" /E /NFL /NDL /NJH /NJS >nul
 if errorlevel 8 (
   echo [失败] 拷贝出错：!SRC!
 ) else (
