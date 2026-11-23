@@ -13,16 +13,25 @@ namespace VFXHub
         public const string IndexFileName = "index.json";
         public const string ManifestFileName = "manifest.json";
 
-        public static string DefaultLibraryPath
+        public static string PkgRoot
         {
             get
             {
                 var info = PackageInfo.FindForAssembly(Assembly.GetExecutingAssembly());
-                var pkgRoot = info != null && !string.IsNullOrEmpty(info.resolvedPath)
+                return info != null && !string.IsNullOrEmpty(info.resolvedPath)
                     ? info.resolvedPath
                     : Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Packages", "com.wangshihan.vfxhub"));
-                return Path.GetFullPath(Path.Combine(pkgRoot, "..", "VFXLibrary"));
             }
+        }
+
+        public static string DefaultLibraryPath
+        {
+            get { return Path.GetFullPath(Path.Combine(PkgRoot, "..", "VFXLibrary")); }
+        }
+
+        public static string DefaultShaderSourcePath
+        {
+            get { return Path.GetFullPath(Path.Combine(PkgRoot, "..", "shader")); }
         }
 
         public static string RootPath => VfxSettings.LibraryPath;

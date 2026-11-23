@@ -38,6 +38,11 @@ namespace VFXHub
         private bool _textureMode;
         private string _selectedTextureKey;
         private string _selectedTextureCategory = "All";
+        private bool _shaderMode;
+        private string _selectedSuiteId;
+        private List<ShaderSuite> _shaderSuites = new List<ShaderSuite>();
+        private List<string> _shaderUsers = new List<string>();
+        private string _shaderUsersFor;
         private readonly Dictionary<string, Texture2D> _previewCache = new Dictionary<string, Texture2D>();
         private readonly Dictionary<string, string> _shaderPipeCache = new Dictionary<string, string>();
         private string _guidMapEntryId;
@@ -70,6 +75,7 @@ namespace VFXHub
             VfxLibrary.EnsureStructure();
             _entries = VfxLibrary.ListEntries();
             _unindexed = VfxLibrary.ListUnindexedFolders();
+            _shaderSuites = ShaderSuiteCatalog.Discover();
         }
 
         private void OnGUI()
@@ -78,12 +84,20 @@ namespace VFXHub
             if (_unindexed.Count > 0)
                 EditorGUILayout.HelpBox($"检测到 {_unindexed.Count} 个库内未索引文件夹（在 Unity 之外拷入）。确认内容后可点「收编外部文件夹」。", MessageType.Warning);
             EditorGUILayout.BeginHorizontal();
-            DrawCategories();
-            DrawSplitter(1, ref _leftWidth, 100f, 1f);
-            if (_textureMode) DrawTextureGrid();
-            else DrawGrid();
+            if (_shaderMode)
+            {
+                DrawShaderList();
+            }
+            else
+            {
+                DrawCategories();
+                DrawSplitter(1, ref _leftWidth, 100f, 1f);
+                if (_textureMode) DrawTextureGrid();
+                else DrawGrid();
+            }
             DrawSplitter(2, ref _rightWidth, 220f, -1f);
-            if (_textureMode) DrawTextureDetails();
+            if (_shaderMode) DrawShaderDetails();
+            else if (_textureMode) DrawTextureDetails();
             else DrawDetails();
             EditorGUILayout.EndHorizontal();
         }
@@ -124,30 +138,49 @@ namespace VFXHub
             }
             if (_unindexed.Count > 0 && GUILayout.Button("收编外部文件夹", EditorStyles.toolbarButton, GUILayout.Width(110f)))
                 AdoptUnindexed();
-            if (DrawModeTab("特效库", !_textureMode)) _textureMode = false;
-            if (DrawModeTab("纹理墙", _textureMode)) _textureMode = true;
+            if (DrawModeTab("特效库", !_textureMode && !_shaderMode)) { _textureMode = false; _shaderMode = false; }
+            if (DrawModeTab("纹理墙", _textureMode && !_shaderMode)) { _textureMode = true; _shaderMode = false; }
+            if (DrawModeTab("Shader库", _shaderMode)) { _shaderMode = true; _textureMode = false; }
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("保存选中到资源库", EditorStyles.toolbarButton, GUILayout.Width(130f)))
                 SaveSelection();
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("资源库路径", GUILayout.Width(62f));
-            var newPath = EditorGUILayout.TextField(VfxSettings.LibraryPath);
-            if (newPath != VfxSettings.LibraryPath)
+            if (_shaderMode)
             {
-                VfxSettings.LibraryPath = newPath;
-                Reload();
+                EditorGUILayout.LabelField("Shader 源路径", GUILayout.Width(72f));
+                var newSrc = EditorGUILayout.TextField(VfxSettings.ShaderSourcePath);
+                if (newSrc != VfxSettings.ShaderSourcePath)
+                {
+                    VfxSettings.ShaderSourcePath = newSrc;
+                    Reload();
+                }
+                if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
+                {
+                    VfxSettings.ShaderSourcePath = VfxLibrary.DefaultShaderSourcePath;
+                    Reload();
+                }
             }
-            if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
+            else
             {
-                VfxSettings.LibraryPath = VfxLibrary.DefaultLibraryPath;
-                Reload();
+                EditorGUILayout.LabelField("资源库路径", GUILayout.Width(62f));
+                var newPath = EditorGUILayout.TextField(VfxSettings.LibraryPath);
+                if (newPath != VfxSettings.LibraryPath)
+                {
+                    VfxSettings.LibraryPath = newPath;
+                    Reload();
+                }
+                if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
+                {
+                    VfxSettings.LibraryPath = VfxLibrary.DefaultLibraryPath;
+                    Reload();
+                }
+                EditorGUILayout.LabelField("导入到", GUILayout.Width(42f));
+                _targetFolder = EditorGUILayout.TextField(_targetFolder);
+                if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
+                    _targetFolder = "Assets/VFXHubImported";
             }
-            EditorGUILayout.LabelField("导入到", GUILayout.Width(42f));
-            _targetFolder = EditorGUILayout.TextField(_targetFolder);
-            if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
-                _targetFolder = "Assets/VFXHubImported";
             EditorGUILayout.EndHorizontal();
         }
 
@@ -474,6 +507,153 @@ namespace VFXHub
             if (!string.IsNullOrEmpty(_lastReport))
                 EditorGUILayout.HelpBox(_lastReport, MessageType.Info);
             EditorGUILayout.EndVertical();
+        }
+
+        private void DrawShaderList()
+        {
+            EditorGUILayout.BeginVertical(GUILayout.Width(240f));
+            EditorGUILayout.LabelField("Shader 套件", EditorStyles.boldLabel);
+            _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
+            foreach (var suite in _shaderSuites)
+            {
+                var status = ShaderSuiteInstaller.GetStatus(suite);
+                var selected = suite.id == _selectedSuiteId;
+                var style = new GUIStyle(EditorStyles.label)
+                {
+                    fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
+                    normal = { textColor = selected ? Color.white : new Color(0.75f, 0.75f, 0.75f) }
+                };
+                var prevColor = GUI.contentColor;
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button(suite.displayName, style, GUILayout.Width(120f)))
+                {
+                    _selectedSuiteId = suite.id;
+                    _shaderUsersFor = null;
+                }
+                GUI.contentColor = status == ShaderSuiteInstaller.Status.Installed ? new Color(0.4f, 0.85f, 0.4f)
+                    : status == ShaderSuiteInstaller.Status.PresentUnmanaged ? new Color(0.95f, 0.75f, 0.2f)
+                    : new Color(0.6f, 0.6f, 0.6f);
+                EditorGUILayout.LabelField(StatusShort(status), EditorStyles.miniLabel);
+                GUI.contentColor = prevColor;
+                EditorGUILayout.EndHorizontal();
+            }
+            EditorGUILayout.EndScrollView();
+            EditorGUILayout.LabelField("源目录：" + Path.GetFileNameWithoutExtension(VfxSettings.ShaderSourcePath), EditorStyles.miniLabel);
+            EditorGUILayout.EndVertical();
+        }
+
+        private static string StatusShort(ShaderSuiteInstaller.Status status)
+        {
+            switch (status)
+            {
+                case ShaderSuiteInstaller.Status.Installed: return "已安装";
+                case ShaderSuiteInstaller.Status.PresentUnmanaged: return "已存在·未收编";
+                default: return "未安装";
+            }
+        }
+
+        private void DrawShaderDetails()
+        {
+            EditorGUILayout.BeginVertical(GUILayout.Width(_rightWidth));
+            _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
+            var suite = _shaderSuites.FirstOrDefault(s => s.id == _selectedSuiteId);
+            if (suite == null)
+            {
+                GUILayout.Label("点击左侧套件查看详情。\n安装=写进当前项目，卸载前会扫描项目里还在引用它的材质/场景/预制体。", EditorStyles.wordWrappedLabel);
+            }
+            else
+            {
+                var status = ShaderSuiteInstaller.GetStatus(suite);
+                EditorGUILayout.LabelField(suite.displayName, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("类型", ShaderSuiteCatalog.KindLabel(suite.kind));
+                EditorGUILayout.LabelField("源文件", suite.found ? suite.sourcePath : "缺失（检查上方源路径）", EditorStyles.wordWrappedMiniLabel);
+
+                var compatLevel = ShaderCompat.Level(suite, out var compatNote);
+                var prevColor = GUI.contentColor;
+                GUI.contentColor = LevelColor(compatLevel);
+                EditorGUILayout.LabelField($"当前项目（{ShaderCompat.CurrentPipeline()} / Unity {Application.unityVersion}）：{LevelLabel(compatLevel)}" + (string.IsNullOrEmpty(compatNote) ? "" : " " + compatNote), EditorStyles.boldLabel);
+                GUI.contentColor = prevColor;
+                EditorGUILayout.LabelField("管线要求", suite.pipelineNote, EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField("实测记录", suite.testedNote, EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField("使用提示", suite.installHint, EditorStyles.wordWrappedMiniLabel);
+
+                EditorGUILayout.Space();
+                EditorGUILayout.BeginHorizontal();
+                using (new EditorGUI.DisabledScope(!suite.found || status == ShaderSuiteInstaller.Status.Installed))
+                {
+                    if (GUILayout.Button("安装到当前项目"))
+                    {
+                        var error = ShaderSuiteInstaller.Install(suite);
+                        if (error != null)
+                            EditorUtility.DisplayDialog("VFX 资源库", error, "好");
+                        _lastReport = error == null ? $"已安装「{suite.displayName}」。若包含脚本，编译完成后状态会自动更新。" : error;
+                        Reload();
+                    }
+                }
+                using (new EditorGUI.DisabledScope(status == ShaderSuiteInstaller.Status.NotInstalled))
+                {
+                    if (GUILayout.Button("卸载"))
+                        UninstallSuite(suite, status);
+                }
+                EditorGUILayout.EndHorizontal();
+                using (new EditorGUI.DisabledScope(status != ShaderSuiteInstaller.Status.PresentUnmanaged))
+                {
+                    if (GUILayout.Button("收编手动安装（纳入卸载管理）", EditorStyles.miniButton))
+                    {
+                        var error = ShaderSuiteInstaller.Adopt(suite);
+                        _lastReport = error ?? $"已收编「{suite.displayName}」，之后可直接卸载。";
+                        Reload();
+                    }
+                }
+
+                EditorGUILayout.Space();
+                if (GUILayout.Button("扫描项目内引用", EditorStyles.miniButton))
+                {
+                    _shaderUsers = ShaderSuiteInstaller.FindUsers(suite);
+                    _shaderUsersFor = suite.id;
+                }
+                if (_shaderUsersFor == suite.id)
+                {
+                    if (_shaderUsers.Count == 0)
+                        EditorGUILayout.LabelField("引用：项目里没有资源在用这套件。", EditorStyles.wordWrappedMiniLabel);
+                    else
+                    {
+                        EditorGUILayout.LabelField($"检测到 {_shaderUsers.Count} 个资源仍在引用：", EditorStyles.boldLabel);
+                        foreach (var user in _shaderUsers.Take(30))
+                            if (GUILayout.Button(user, EditorStyles.miniLabel))
+                            {
+                                var obj = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(user);
+                                if (obj != null) EditorGUIUtility.PingObject(obj);
+                            }
+                        if (_shaderUsers.Count > 30)
+                            EditorGUILayout.LabelField($"… 共 {_shaderUsers.Count} 个", EditorStyles.miniLabel);
+                    }
+                }
+            }
+            EditorGUILayout.EndScrollView();
+            if (!string.IsNullOrEmpty(_lastReport))
+                EditorGUILayout.HelpBox(_lastReport, MessageType.Info);
+            EditorGUILayout.EndVertical();
+        }
+
+        private void UninstallSuite(ShaderSuite suite, ShaderSuiteInstaller.Status status)
+        {
+            var users = ShaderSuiteInstaller.FindUsers(suite);
+            if (users.Count > 0)
+            {
+                var list = string.Join("\n", users.Take(10)) + (users.Count > 10 ? $"\n… 共 {users.Count} 个" : "");
+                if (!EditorUtility.DisplayDialog("卸载拦截",
+                    $"项目里还有 {users.Count} 个资源在引用「{suite.displayName}」：\n{list}\n\n卸载后这些材质/预制体会丢 shader。仍要卸载？",
+                    "仍要卸载", "取消"))
+                    return;
+            }
+            else if (!EditorUtility.DisplayDialog("卸载", $"从当前项目卸载「{suite.displayName}」？资源库不受影响。", "卸载", "取消"))
+                return;
+
+            var error = ShaderSuiteInstaller.Uninstall(suite);
+            _lastReport = error ?? $"已卸载「{suite.displayName}」。";
+            _shaderUsersFor = null;
+            Reload();
         }
 
         internal static string TypeGroup(string assetType)
