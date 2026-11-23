@@ -2,8 +2,8 @@ shader/
 VFXLibrary/
 logs/
 *.log
-Library/
-Temp/
-obj/
-Bin/
-.vs/
+/Library/
+/Temp/
+/obj/
+/Bin/
+/.vs/

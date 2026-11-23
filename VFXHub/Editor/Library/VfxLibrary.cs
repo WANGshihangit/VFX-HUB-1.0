@@ -1,0 +1,131 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using UnityEditor.PackageManager;
+using UnityEngine;
+
+namespace VFXHub
+{
+    public static class VfxLibrary
+    {
+        public const string EntriesFolderName = "entries";
+        public const string IndexFileName = "index.json";
+        public const string ManifestFileName = "manifest.json";
+
+        public static string DefaultLibraryPath
+        {
+            get
+            {
+                var info = PackageInfo.FindForAssembly(Assembly.GetExecutingAssembly());
+                var pkgRoot = info != null && !string.IsNullOrEmpty(info.resolvedPath)
+                    ? info.resolvedPath
+                    : Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Packages", "com.wangshihan.vfxhub"));
+                return Path.GetFullPath(Path.Combine(pkgRoot, "..", "VFXLibrary"));
+            }
+        }
+
+        public static string RootPath => VfxSettings.LibraryPath;
+        public static string EntriesPath => Path.Combine(RootPath, EntriesFolderName);
+        public static string IndexPath => Path.Combine(RootPath, IndexFileName);
+
+        public static void EnsureStructure()
+        {
+            Directory.CreateDirectory(EntriesPath);
+            if (!File.Exists(IndexPath))
+                SaveIndex(new LibraryIndex());
+        }
+
+        public static LibraryIndex LoadIndex()
+        {
+            if (!File.Exists(IndexPath)) return new LibraryIndex();
+            return JsonUtility.FromJson<LibraryIndex>(File.ReadAllText(IndexPath));
+        }
+
+        public static void SaveIndex(LibraryIndex index)
+        {
+            Directory.CreateDirectory(RootPath);
+            File.WriteAllText(IndexPath, JsonUtility.ToJson(index, true));
+        }
+
+        public static string EntryFolder(string entryId) => Path.Combine(EntriesPath, entryId);
+
+        public static EntryManifest ReadManifest(string entryId)
+        {
+            var path = Path.Combine(EntryFolder(entryId), ManifestFileName);
+            if (!File.Exists(path)) return null;
+            return JsonUtility.FromJson<EntryManifest>(File.ReadAllText(path));
+        }
+
+        public static void WriteManifest(EntryManifest manifest)
+        {
+            var folder = EntryFolder(manifest.id);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, ManifestFileName), JsonUtility.ToJson(manifest, true));
+        }
+
+        public static List<EntryManifest> ListEntries()
+        {
+            var result = new List<EntryManifest>();
+            if (!Directory.Exists(EntriesPath)) return result;
+            foreach (var dir in Directory.GetDirectories(EntriesPath))
+            {
+                var manifest = ReadManifest(Path.GetFileName(dir));
+                if (manifest != null) result.Add(manifest);
+            }
+            return result;
+        }
+
+        public static List<string> ListUnindexedFolders()
+        {
+            var result = new List<string>();
+            if (!Directory.Exists(EntriesPath)) return result;
+            foreach (var dir in Directory.GetDirectories(EntriesPath))
+                if (!File.Exists(Path.Combine(dir, ManifestFileName)))
+                    result.Add(Path.GetFileName(dir));
+            return result;
+        }
+
+        public static EntryManifest CreateEntry(string name, string category)
+        {
+            EnsureStructure();
+            var manifest = new EntryManifest
+            {
+                id = Guid.NewGuid().ToString("N"),
+                name = name,
+                category = string.IsNullOrEmpty(category) ? "uncategorized" : category,
+                savedWithUnity = Application.unityVersion,
+                savedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")
+            };
+            WriteManifest(manifest);
+            var index = LoadIndex();
+            index.entries.Add(new IndexEntry
+            {
+                id = manifest.id,
+                name = manifest.name,
+                category = manifest.category,
+                folder = manifest.id,
+                addedAt = manifest.savedAt,
+                updatedAt = manifest.savedAt
+            });
+            SaveIndex(index);
+            return manifest;
+        }
+
+        public static void RebuildIndex()
+        {
+            var index = new LibraryIndex();
+            foreach (var manifest in ListEntries())
+                index.entries.Add(new IndexEntry
+                {
+                    id = manifest.id,
+                    name = manifest.name,
+                    category = manifest.category,
+                    folder = manifest.id,
+                    addedAt = manifest.savedAt,
+                    updatedAt = manifest.savedAt
+                });
+            SaveIndex(index);
+        }
+    }
+}
