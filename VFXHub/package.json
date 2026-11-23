@@ -1,0 +1,16 @@
+{
+  "name": "com.wangshihan.vfxhub",
+  "version": "0.1.0",
+  "displayName": "VFX Hub",
+  "description": "Unity VFX asset library hub: dependency-complete packing, on-demand import, shader suite management.",
+  "unity": "2020.3",
+  "keywords": [
+    "vfx",
+    "assets",
+    "library",
+    "particles"
+  ],
+  "author": {
+    "name": "wangshihan"
+  }
+}
