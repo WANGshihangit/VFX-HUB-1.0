@@ -137,6 +137,15 @@ namespace VFXHub
             SaveIndex(index);
         }
 
+        public static void DeleteEntry(string entryId)
+        {
+            var folder = EntryFolder(entryId);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            var index = LoadIndex();
+            index.entries.RemoveAll(e => e.id == entryId);
+            SaveIndex(index);
+        }
+
         public static List<string> ListCategories()
         {
             var result = new List<string>();
