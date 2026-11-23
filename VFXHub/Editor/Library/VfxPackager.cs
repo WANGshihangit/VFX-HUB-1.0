@@ -17,18 +17,38 @@ namespace VFXHub
 
     public static class VfxPackager
     {
-        public static PackReport SaveToLibrary(string[] rootAssetPaths, string category)
+        public static PackReport SaveToLibrary(string[] rootAssetPaths, string category, string existingEntryId = null)
         {
             var report = new PackReport();
             var roots = rootAssetPaths.Where(p => p.StartsWith("Assets/")).Distinct().ToList();
             if (roots.Count == 0)
             {
-                report.warnings.Add("No Assets/ root selected.");
+                report.warnings.Add("没有选中 Assets/ 下的资源。");
                 return report;
             }
 
             var deps = roots.SelectMany(r => AssetDatabase.GetDependencies(r, true)).Distinct().ToList();
-            var manifest = VfxLibrary.CreateEntry(Path.GetFileNameWithoutExtension(roots[0]), category);
+            EntryManifest manifest = null;
+            var isUpdate = false;
+            if (!string.IsNullOrEmpty(existingEntryId))
+            {
+                manifest = VfxLibrary.ReadManifest(existingEntryId);
+                if (manifest != null)
+                {
+                    isUpdate = true;
+                    var oldFilesDir = Path.Combine(VfxLibrary.EntryFolder(manifest.id), "files");
+                    if (Directory.Exists(oldFilesDir)) Directory.Delete(oldFilesDir, true);
+                    manifest.files.Clear();
+                    manifest.externalRefs.Clear();
+                    manifest.thumbnail = "";
+                    manifest.savedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+                    manifest.savedWithUnity = Application.unityVersion;
+                }
+            }
+            if (manifest == null)
+                manifest = VfxLibrary.CreateEntry(Path.GetFileNameWithoutExtension(roots[0]), category);
+            else if (category != null && category != "uncategorized")
+                manifest.category = category;
             report.entryId = manifest.id;
             var filesDir = Path.Combine(VfxLibrary.EntryFolder(manifest.id), "files");
             Directory.CreateDirectory(filesDir);
@@ -72,6 +92,8 @@ namespace VFXHub
             report.warnings.AddRange(CheckGuidConflicts(manifest));
 
             VfxLibrary.WriteManifest(manifest);
+            if (isUpdate)
+                VfxLibrary.RebuildIndex();
             return report;
         }
 
@@ -88,7 +110,7 @@ namespace VFXHub
                     var a = Path.Combine(VfxLibrary.EntryFolder(manifest.id), "files", myPath.Replace('/', Path.DirectorySeparatorChar));
                     var b = Path.Combine(VfxLibrary.EntryFolder(other.id), "files", file.relPath.Replace('/', Path.DirectorySeparatorChar));
                     if (!File.Exists(a) || !File.Exists(b) || !FilesEqual(a, b))
-                        warnings.Add($"GUID conflict with entry '{other.name}': {myPath}");
+                        warnings.Add($"与条目「{other.name}」存在 GUID 冲突：{myPath}");
                 }
             }
             return warnings;
@@ -103,7 +125,7 @@ namespace VFXHub
                 foreach (var transform in go.GetComponentsInChildren<Transform>(true))
                     count += GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(transform.gameObject);
                 if (count > 0)
-                    report.warnings.Add($"{prefabPath} has {count} missing script reference(s).");
+                    report.warnings.Add($"{prefabPath}：有 {count} 处脚本引用丢失。");
             }
             finally
             {

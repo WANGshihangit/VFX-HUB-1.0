@@ -887,10 +887,29 @@ namespace VFXHub
                 return;
             }
             var category = _selectedCategory == "All" ? "uncategorized" : _selectedCategory;
-            var report = VfxPackager.SaveToLibrary(paths, category);
+
+            var updateEntryId = (string)null;
+            var firstRoot = paths.FirstOrDefault(p => p.EndsWith(".prefab")) ?? paths[0];
+            var rootGuid = AssetDatabase.AssetPathToGUID(firstRoot);
+            if (!string.IsNullOrEmpty(rootGuid))
+            {
+                var existing = _entries.FirstOrDefault(e => e.files.Any(f => f.guid == rootGuid));
+                if (existing != null)
+                {
+                    var choice = EditorUtility.DisplayDialogComplex("重复入库检测",
+                        $"条目「{existing.name}」已包含该资源（按根资源 GUID 匹配）。\n\n更新=用当前项目内容覆盖原条目；另存=作为新条目入库。",
+                        "更新原条目", "取消", "另存为新条目");
+                    if (choice == 1)
+                        return;
+                    if (choice == 0)
+                        updateEntryId = existing.id;
+                }
+            }
+
+            var report = VfxPackager.SaveToLibrary(paths, category, updateEntryId);
             foreach (var root in paths.Where(p => p.EndsWith(".prefab")))
                 VfxThumbnailCapture.Request(root, report.entryId);
-            _lastReport = $"已保存 文件={report.copiedFiles} 外部引用={report.externalRefs}\n" +
+            _lastReport = (updateEntryId != null ? "已更新条目 " : "已保存 ") + $"文件={report.copiedFiles} 外部引用={report.externalRefs}\n" +
                           (report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             Reload();
         }
