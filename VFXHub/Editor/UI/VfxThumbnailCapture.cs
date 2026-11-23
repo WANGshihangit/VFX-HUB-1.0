@@ -48,11 +48,12 @@ namespace VFXHub
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
             if (source == null) return null;
             var preview = new PreviewRenderUtility();
+            GameObject instance = null;
             try
             {
-                preview.AddSingleGO(source);
-                var instance = preview.previewInstance;
-                if (instance == null) return null;
+                instance = (GameObject)Object.Instantiate(source);
+                instance.hideFlags = HideFlags.HideAndDontSave;
+                preview.AddSingleGO(instance);
                 foreach (var system in instance.GetComponentsInChildren<ParticleSystem>(true))
                     system.Simulate(1.5f, true, false);
                 var renderers = instance.GetComponentsInChildren<Renderer>(true);
@@ -83,6 +84,7 @@ namespace VFXHub
             finally
             {
                 preview.Cleanup();
+                if (instance != null) Object.DestroyImmediate(instance);
             }
         }
 
