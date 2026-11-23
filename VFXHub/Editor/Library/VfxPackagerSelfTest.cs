@@ -35,6 +35,8 @@ namespace VFXHub
                 var metaText = File.ReadAllText(copiedMat + ".meta");
                 Assert(metaText.Contains(matRecord.guid), "guid preserved in meta");
 
+                TestBatchIngest();
+
                 Debug.Log("VFXHUB_PACKTEST PASS");
             }
             finally
@@ -45,6 +47,37 @@ namespace VFXHub
                 if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true);
                 AssetDatabase.Refresh();
             }
+        }
+
+        private static void TestBatchIngest()
+        {
+            var go1 = new GameObject("BatchFx1");
+            go1.AddComponent<ParticleSystem>();
+            var batch1Path = TestFolder + "/BatchFx1.prefab";
+            PrefabUtility.SaveAsPrefabAsset(go1, batch1Path, out var ok1);
+            Object.DestroyImmediate(go1);
+
+            var parent = new GameObject("BatchFx2");
+            var nested = PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(batch1Path)) as GameObject;
+            nested.transform.SetParent(parent.transform, false);
+            var batch2Path = TestFolder + "/BatchFx2.prefab";
+            PrefabUtility.SaveAsPrefabAsset(parent, batch2Path, out var ok2);
+            Object.DestroyImmediate(parent);
+            Assert(ok1 && ok2, "batch sample prefabs saved");
+
+            // SelfTestFx was already saved above as its own entry → counts as a skipped existing root.
+            var report = BatchIngestor.Ingest(new[] { TestFolder }, "batch");
+            Debug.Log("VFXHUB_PACKTEST batch report: " + report);
+            Assert(report.Contains("新建 1"), "batch created 1 new root entry: " + report);
+            Assert(report.Contains("已在库跳过 1"), "batch skipped already-saved root");
+            Assert(report.Contains("嵌套子预制体 1"), "batch detected nested prefab");
+            Assert(VfxLibrary.ListEntries().Count(e => e.category == "batch") == 1, "batch entry in library");
+            var batchManifest = VfxLibrary.ListEntries().First(e => e.category == "batch");
+            Assert(batchManifest.files.Any(f => f.relPath == batch2Path), "batch entry holds BatchFx2");
+            Assert(batchManifest.files.Any(f => f.relPath == batch1Path), "batch entry pulls in nested BatchFx1");
+
+            var report2 = BatchIngestor.Ingest(new[] { TestFolder }, "batch");
+            Assert(report2.Contains("新建 0") && report2.Contains("已在库跳过 2"), "batch rerun skips all existing");
         }
 
         internal static string CreateSampleAssets()

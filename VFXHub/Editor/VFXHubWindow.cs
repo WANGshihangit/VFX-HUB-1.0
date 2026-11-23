@@ -148,6 +148,8 @@ namespace VFXHub
             if (DrawModeTab("纹理墙", _textureMode && !_shaderMode)) { _textureMode = true; _shaderMode = false; }
             if (DrawModeTab("Shader库", _shaderMode)) { _shaderMode = true; _textureMode = false; }
             GUILayout.FlexibleSpace();
+            if (GUILayout.Button("批量入库", EditorStyles.toolbarButton, GUILayout.Width(60f)))
+                BatchSave();
             if (GUILayout.Button("保存选中到资源库", EditorStyles.toolbarButton, GUILayout.Width(130f)))
                 SaveSelection();
             EditorGUILayout.EndHorizontal();
@@ -879,6 +881,22 @@ namespace VFXHub
                               ? "说明：这些资源已按原 GUID 存在于项目中（位置见上），导入器不会重复拷贝，所以导入位置里看不到新文件。想放到指定位置就先删掉项目里原有的再导入。"
                               : report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             AssetDatabase.Refresh();
+        }
+
+        private void BatchSave()
+        {
+            var paths = Selection.objects
+                .Select(AssetDatabase.GetAssetPath)
+                .Where(p => !string.IsNullOrEmpty(p) && p.StartsWith("Assets/"))
+                .ToArray();
+            if (paths.Length == 0)
+            {
+                EditorUtility.DisplayDialog("VFX 资源库", "请先在 Project 窗口选中特效文件夹（或多个预制体），再点「批量入库」。", "好");
+                return;
+            }
+            var category = _selectedCategory == "All" ? "uncategorized" : _selectedCategory;
+            _lastReport = BatchIngestor.Ingest(paths, category);
+            Reload();
         }
 
         private void SaveSelection()
