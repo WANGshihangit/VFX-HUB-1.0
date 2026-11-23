@@ -37,6 +37,7 @@ namespace VFXHub
         private string _newCatName = "";
         private bool _textureMode;
         private string _selectedTextureKey;
+        private string _selectedTextureCategory = "All";
         private readonly Dictionary<string, Texture2D> _previewCache = new Dictionary<string, Texture2D>();
         private readonly Dictionary<string, string> _shaderPipeCache = new Dictionary<string, string>();
         private string _guidMapEntryId;
@@ -123,11 +124,8 @@ namespace VFXHub
             }
             if (_unindexed.Count > 0 && GUILayout.Button("收编外部文件夹", EditorStyles.toolbarButton, GUILayout.Width(110f)))
                 AdoptUnindexed();
-            if (GUILayout.Button(_textureMode ? "特效墙" : "纹理墙", EditorStyles.toolbarButton, GUILayout.Width(70f)))
-            {
-                _textureMode = !_textureMode;
-                _selectedTextureKey = null;
-            }
+            if (DrawModeTab("特效库", !_textureMode)) _textureMode = false;
+            if (DrawModeTab("纹理墙", _textureMode)) _textureMode = true;
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("保存选中到资源库", EditorStyles.toolbarButton, GUILayout.Width(130f)))
                 SaveSelection();
@@ -141,29 +139,50 @@ namespace VFXHub
                 VfxSettings.LibraryPath = newPath;
                 Reload();
             }
+            if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
+            {
+                VfxSettings.LibraryPath = VfxLibrary.DefaultLibraryPath;
+                Reload();
+            }
             EditorGUILayout.LabelField("导入到", GUILayout.Width(42f));
             _targetFolder = EditorGUILayout.TextField(_targetFolder);
+            if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
+                _targetFolder = "Assets/VFXHubImported";
             EditorGUILayout.EndHorizontal();
+        }
+
+        private bool DrawModeTab(string label, bool active)
+        {
+            var style = new GUIStyle(EditorStyles.toolbarButton)
+            {
+                fontStyle = active ? FontStyle.Bold : FontStyle.Normal,
+                normal = { textColor = active ? new Color(0.4f, 0.85f, 1f) : new Color(0.8f, 0.8f, 0.8f) }
+            };
+            return GUILayout.Button(label, style, GUILayout.Width(60f));
         }
 
         private void DrawCategories()
         {
             EditorGUILayout.BeginVertical(GUILayout.Width(_leftWidth));
-            EditorGUILayout.LabelField("分类", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(_textureMode ? "贴图分类" : "分类", EditorStyles.boldLabel);
             _search = EditorGUILayout.TextField(_search);
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
             var categories = new List<string> { "All" };
-            categories.AddRange(VfxLibrary.ListCategories());
+            categories.AddRange(_textureMode ? VfxLibrary.ListTextureCategories() : VfxLibrary.ListCategories());
+            var current = _textureMode ? _selectedTextureCategory : _selectedCategory;
             foreach (var category in categories)
             {
-                var selected = _selectedCategory == category;
+                var selected = current == category;
                 var style = new GUIStyle(EditorStyles.label)
                 {
                     fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
                     normal = { textColor = selected ? Color.white : new Color(0.75f, 0.75f, 0.75f) }
                 };
                 if (GUILayout.Button($"{CategoryLabel(category)} ({CountIn(category)})", style))
-                    _selectedCategory = category;
+                {
+                    if (_textureMode) _selectedTextureCategory = category;
+                    else _selectedCategory = category;
+                }
             }
             EditorGUILayout.EndScrollView();
             if (GUILayout.Button("＋ 新建分类", EditorStyles.miniButton))
@@ -174,19 +193,28 @@ namespace VFXHub
                 _newCatName = EditorGUILayout.TextField(_newCatName);
                 if (GUILayout.Button("创建", EditorStyles.miniButton, GUILayout.Width(40f)))
                 {
-                    VfxLibrary.EnsureCategory(_newCatName.Trim());
+                    if (_textureMode) VfxLibrary.EnsureTextureCategory(_newCatName.Trim());
+                    else VfxLibrary.EnsureCategory(_newCatName.Trim());
                     _newCatName = "";
                     _showNewCat = false;
                     Reload();
                 }
                 EditorGUILayout.EndHorizontal();
             }
-            if (_selectedCategory != "All" && GUILayout.Button("删除分类「" + CategoryLabel(_selectedCategory) + "」", EditorStyles.miniButton))
+            if (current != "All" && GUILayout.Button("删除" + (_textureMode ? "贴图" : "") + "分类「" + CategoryLabel(current) + "」", EditorStyles.miniButton))
             {
-                if (EditorUtility.DisplayDialog("删除分类", "删除后该分类下的条目会移到「未分类」。继续？", "删除", "取消"))
+                if (EditorUtility.DisplayDialog("删除分类", "删除后该分类下的" + (_textureMode ? "贴图" : "条目") + "会移到「未分类」。继续？", "删除", "取消"))
                 {
-                    VfxLibrary.DeleteCategory(_selectedCategory);
-                    _selectedCategory = "All";
+                    if (_textureMode)
+                    {
+                        VfxLibrary.DeleteTextureCategory(_selectedTextureCategory);
+                        _selectedTextureCategory = "All";
+                    }
+                    else
+                    {
+                        VfxLibrary.DeleteCategory(_selectedCategory);
+                        _selectedCategory = "All";
+                    }
                     Reload();
                 }
             }
@@ -203,6 +231,7 @@ namespace VFXHub
 
         private int CountIn(string category)
         {
+            if (_textureMode) return TextureItems(category).Count;
             return SearchFiltered().Count(e => category == "All" || e.category == category);
         }
 
@@ -318,16 +347,21 @@ namespace VFXHub
             public string Key => entry.id + "|" + file.relPath;
         }
 
-        private List<TextureItem> TextureItems()
+        private static string FileCategory(EntryFileRecord file)
+        {
+            return string.IsNullOrEmpty(file.category) ? "uncategorized" : file.category;
+        }
+
+        private List<TextureItem> TextureItems(string category)
         {
             var result = new List<TextureItem>();
             var q = _search.ToLowerInvariant();
             foreach (var entry in _entries)
             {
-                if (_selectedCategory != "All" && entry.category != _selectedCategory) continue;
                 foreach (var file in entry.files)
                 {
                     if (TypeGroup(file.assetType) != "贴图") continue;
+                    if (category != "All" && FileCategory(file) != category) continue;
                     if (!string.IsNullOrEmpty(q)
                         && !Path.GetFileName(file.relPath).ToLowerInvariant().Contains(q)
                         && !entry.name.ToLowerInvariant().Contains(q)) continue;
@@ -340,7 +374,7 @@ namespace VFXHub
         private void DrawTextureGrid()
         {
             _gridScroll = EditorGUILayout.BeginScrollView(_gridScroll);
-            var list = TextureItems();
+            var list = TextureItems(_selectedTextureCategory);
             if (list.Count == 0)
                 GUILayout.Label("资源库里还没有贴图。保存带贴图的特效条目后，这里会平铺显示所有贴图。", EditorStyles.wordWrappedLabel);
             int perRow = Mathf.Max(1, (int)((position.width - _leftWidth - _rightWidth - 20f) / TexCardWidth));
@@ -385,7 +419,7 @@ namespace VFXHub
         {
             EditorGUILayout.BeginVertical(GUILayout.Width(_rightWidth));
             _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
-            var item = TextureItems().FirstOrDefault(t => t.Key == _selectedTextureKey);
+            var item = TextureItems("All").FirstOrDefault(t => t.Key == _selectedTextureKey);
             if (item == null)
             {
                 GUILayout.Label("点击左侧贴图卡片查看详情。", EditorStyles.wordWrappedLabel);
@@ -394,6 +428,17 @@ namespace VFXHub
             {
                 EditorGUILayout.LabelField(Path.GetFileName(item.file.relPath), EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("所属条目", item.entry.name);
+                var texCats = VfxLibrary.ListTextureCategories();
+                var texCurrent = FileCategory(item.file);
+                if (!texCats.Contains(texCurrent)) texCats.Add(texCurrent);
+                var texLabels = texCats.Select(CategoryLabel).ToArray();
+                var texIdx = EditorGUILayout.Popup("贴图分类", texCats.IndexOf(texCurrent), texLabels);
+                if (texCats[texIdx] != texCurrent)
+                {
+                    VfxLibrary.SetFileCategory(item.entry.id, item.file.relPath, texCats[texIdx]);
+                    VfxLibrary.EnsureTextureCategory(texCats[texIdx]);
+                    Reload();
+                }
                 var tex = LoadPreviewImage(DiskPath(item.entry, item.file));
                 if (tex != null)
                 {
@@ -636,8 +681,15 @@ namespace VFXHub
         {
             var dest = _targetFolder + "/" + Sanitize(entry.name);
             var report = VfxImporter.ImportEntry(entry.id, dest, selection);
-            _lastReport = $"导入位置：{dest}\n导入={report.imported.Count} 复用={report.reused.Count} 跳过={report.skipped.Count}\n" +
-                          (report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
+            var detail = "";
+            if (report.reused.Count > 0)
+                detail += "\n项目已有：" + string.Join("、", report.reused.Take(5)) + (report.reused.Count > 5 ? $" 等 {report.reused.Count} 个" : "");
+            if (report.skipped.Count > 0)
+                detail += "\n跳过：" + string.Join("、", report.skipped.Take(5)) + (report.skipped.Count > 5 ? $" 等 {report.skipped.Count} 个" : "");
+            _lastReport = $"导入位置：{dest}\n新增={report.imported.Count} 项目已有={report.reused.Count} 跳过={report.skipped.Count}{detail}\n" +
+                          (report.imported.Count == 0 && report.reused.Count > 0
+                              ? "说明：这些资源已按原 GUID 存在于项目中（位置见上），导入器不会重复拷贝，所以导入位置里看不到新文件。想放到指定位置就先删掉项目里原有的再导入。"
+                              : report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             AssetDatabase.Refresh();
         }
 

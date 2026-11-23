@@ -9,6 +9,7 @@ namespace VFXHub
         public string relPath;
         public string guid;
         public string assetType;
+        public string category = "";
     }
 
     [Serializable]
@@ -53,5 +54,6 @@ namespace VFXHub
         public int version = 1;
         public List<IndexEntry> entries = new List<IndexEntry>();
         public List<string> categories = new List<string>();
+        public List<string> textureCategories = new List<string>();
     }
 }

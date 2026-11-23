@@ -180,5 +180,61 @@ namespace VFXHub
             }
             RebuildIndex();
         }
+
+        public static List<string> ListTextureCategories()
+        {
+            var result = new List<string>();
+            foreach (var category in LoadIndex().textureCategories)
+                if (!string.IsNullOrEmpty(category) && !result.Contains(category)) result.Add(category);
+            foreach (var manifest in ListEntries())
+                foreach (var file in manifest.files)
+                    if (!string.IsNullOrEmpty(file.category) && file.category != "uncategorized" && !result.Contains(file.category))
+                        result.Add(file.category);
+            return result;
+        }
+
+        public static void EnsureTextureCategory(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            var index = LoadIndex();
+            if (!index.textureCategories.Contains(name))
+            {
+                index.textureCategories.Add(name);
+                SaveIndex(index);
+            }
+        }
+
+        public static void DeleteTextureCategory(string name)
+        {
+            var index = LoadIndex();
+            index.textureCategories.Remove(name);
+            SaveIndex(index);
+            foreach (var manifest in ListEntries())
+            {
+                var changed = false;
+                foreach (var file in manifest.files)
+                {
+                    if (file.category != name) continue;
+                    file.category = "uncategorized";
+                    changed = true;
+                }
+                if (changed) WriteManifest(manifest);
+            }
+        }
+
+        public static void SetFileCategory(string entryId, string relPath, string category)
+        {
+            var manifest = ReadManifest(entryId);
+            if (manifest == null) return;
+            var changed = false;
+            foreach (var file in manifest.files)
+            {
+                if (file.relPath != relPath) continue;
+                file.category = category;
+                changed = true;
+                break;
+            }
+            if (changed) WriteManifest(manifest);
+        }
     }
 }

@@ -29,7 +29,7 @@ namespace VFXHub
             var manifest = VfxLibrary.ReadManifest(entryId);
             if (manifest == null)
             {
-                report.warnings.Add($"Entry not found: {entryId}");
+                report.warnings.Add($"找不到条目：{entryId}");
                 return report;
             }
 
@@ -42,7 +42,7 @@ namespace VFXHub
                 var src = Path.Combine(VfxLibrary.EntryFolder(entryId), "files", file.relPath.Replace('/', Path.DirectorySeparatorChar));
                 if (!File.Exists(src))
                 {
-                    report.warnings.Add($"Missing in library: {file.relPath}");
+                    report.warnings.Add($"库内缺失文件：{file.relPath}");
                     continue;
                 }
 
@@ -53,13 +53,13 @@ namespace VFXHub
                 {
                     if (VfxPackager.FilesEqual(src, Path.GetFullPath(existingPath)))
                     {
-                        report.reused.Add(file.relPath);
+                        report.reused.Add($"{file.relPath}（项目里已有：{existingPath}）");
                         finalPaths[file.relPath] = existingPath;
                     }
                     else
                     {
-                        report.skipped.Add(file.relPath);
-                        report.warnings.Add($"GUID conflict skipped: {file.relPath} (project already has a different asset with the same GUID at {existingPath})");
+                        report.skipped.Add($"{file.relPath}（GUID 冲突：项目同 GUID 资源在 {existingPath}，内容不同，未覆盖）");
+                        report.warnings.Add($"GUID 冲突跳过：{file.relPath}，项目里同 GUID 的资源在 {existingPath}，内容不一致，为避免覆盖项目文件没有拷贝。");
                         finalPaths[file.relPath] = existingPath;
                     }
                     continue;
@@ -81,7 +81,7 @@ namespace VFXHub
                 if (!finalPaths.TryGetValue(file.relPath, out var path)) continue;
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
                 if (mat == null || mat.shader == null)
-                    report.warnings.Add($"Material broken after import: {file.relPath}");
+                    report.warnings.Add($"材质导入后损坏（shader 丢失）：{file.relPath}");
             }
 
             foreach (var root in manifest.rootAssets.Where(r => r.EndsWith(".prefab")))
@@ -89,7 +89,7 @@ namespace VFXHub
                 if (!finalPaths.TryGetValue(root, out var path)) continue;
                 if (!File.Exists(Path.GetFullPath(path)))
                 {
-                    report.warnings.Add($"Root prefab not present after import: {root}");
+                    report.warnings.Add($"根预制体导入后缺失：{root}");
                     continue;
                 }
                 var go = PrefabUtility.LoadPrefabContents(path);
@@ -99,7 +99,7 @@ namespace VFXHub
                     foreach (var transform in go.GetComponentsInChildren<Transform>(true))
                         missing += GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(transform.gameObject);
                     if (missing > 0)
-                        report.warnings.Add($"{root}: {missing} missing script reference(s) after import.");
+                        report.warnings.Add($"{root}：导入后有 {missing} 处脚本引用丢失。");
                 }
                 finally
                 {
