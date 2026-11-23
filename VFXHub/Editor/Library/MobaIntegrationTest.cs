@@ -10,7 +10,7 @@ namespace VFXHub
         private const string PackagePath = "D:/effect plugin/Triple-A MOBA spells 2 v3.0.unitypackage";
         private const string ImportFolder = "Assets/VFXHubMobaImport";
 
-        [MenuItem("Window/VFX Hub/Moba Test Stage 1 (import package)")]
+        [MenuItem("Window/VFX Hub/测试：MOBA 第1步 导入包")]
         public static void Stage1()
         {
             if (!File.Exists(PackagePath))
@@ -29,7 +29,7 @@ namespace VFXHub
             Debug.Log("MOBA_STAGE1 DONE");
         }
 
-        [MenuItem("Window/VFX Hub/Moba Test Stage 2 (pack + wipe + restore)")]
+        [MenuItem("Window/VFX Hub/测试：MOBA 第2步 打包+清空+还原")]
         public static void Stage2()
         {
             var testRoot = Path.Combine(Path.GetTempPath(), "vfxhub_selftest_moba");

@@ -32,7 +32,7 @@ namespace VFXHub
             if (manifest.pipeline.Count == 0)
             {
                 result.level = "unverified";
-                result.messages.Add("Pipeline not recorded for this entry.");
+                result.messages.Add("该条目未记录渲染管线信息。");
             }
             else if (manifest.pipeline.Contains(current))
             {
@@ -41,17 +41,17 @@ namespace VFXHub
             else
             {
                 result.level = "incompatible";
-                result.messages.Add($"Entry pipelines [{string.Join(",", manifest.pipeline)}] do not match current {current}. Import is allowed but materials may render pink.");
+                result.messages.Add($"条目管线 [{string.Join(",", manifest.pipeline)}] 与当前项目 {current} 不一致。仍允许导入，但材质可能显示粉色。");
             }
 
             var savedMajor = ParseMajor(manifest.savedWithUnity);
             var currentMajor = ParseMajor(Application.unityVersion);
             if (savedMajor > 0 && currentMajor > 0 && savedMajor > currentMajor)
-                Upgrade(result, $"Saved with Unity {manifest.savedWithUnity}, current is {Application.unityVersion}. Older Unity may fail to read it.");
+                Upgrade(result, $"保存时使用的 Unity 版本为 {manifest.savedWithUnity}，当前为 {Application.unityVersion}。较低版本 Unity 可能无法读取。");
 
             foreach (var package in manifest.externalRefs.Select(r => r.package).Distinct())
                 if (PackageInfo.FindForPackageName(package) == null)
-                    Upgrade(result, $"Required package not installed: {package}");
+                    Upgrade(result, $"缺少依赖包：{package}");
 
             return result;
         }

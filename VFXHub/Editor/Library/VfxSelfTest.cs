@@ -7,7 +7,7 @@ namespace VFXHub
 {
     public static class VfxSelfTest
     {
-        [MenuItem("Window/VFX Hub/Run Self Test")]
+        [MenuItem("Window/VFX Hub/自检：库核心")]
         public static void Run()
         {
             var testRoot = Path.Combine(Path.GetTempPath(), "vfxhub_selftest");

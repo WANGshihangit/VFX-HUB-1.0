@@ -11,6 +11,8 @@ namespace VFXHub
         private const float CardWidth = 150f;
         private const float ThumbSize = 128f;
 
+        private static readonly string[] GroupOrder = { "预制体", "材质", "贴图", "着色器", "动画", "模型", "音频", "其他" };
+
         private List<EntryManifest> _entries = new List<EntryManifest>();
         private List<string> _unindexed = new List<string>();
         private readonly Dictionary<string, Texture2D> _thumbs = new Dictionary<string, Texture2D>();
@@ -24,10 +26,10 @@ namespace VFXHub
         private string _targetFolder = "Assets/VFXHubImported";
         private string _lastReport = "";
 
-        [MenuItem("Window/VFX Hub")]
+        [MenuItem("Window/VFX Hub/打开窗口", false, 0)]
         public static void Open()
         {
-            var window = GetWindow<VFXHubWindow>("VFX Hub");
+            var window = GetWindow<VFXHubWindow>("VFX 资源库");
             window.minSize = new Vector2(720f, 480f);
         }
 
@@ -44,7 +46,7 @@ namespace VFXHub
         {
             DrawToolbar();
             if (_unindexed.Count > 0)
-                EditorGUILayout.HelpBox($"{_unindexed.Count} unindexed folder(s) detected in library (added outside Unity). Use 'Adopt Unindexed' after reviewing.", MessageType.Warning);
+                EditorGUILayout.HelpBox($"检测到 {_unindexed.Count} 个库内未索引文件夹（在 Unity 之外拷入）。确认内容后可点「收编外部文件夹」。", MessageType.Warning);
             EditorGUILayout.BeginHorizontal();
             DrawCategories();
             DrawGrid();
@@ -55,28 +57,28 @@ namespace VFXHub
         private void DrawToolbar()
         {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(60f))) Reload();
-            if (GUILayout.Button("Rebuild Index", EditorStyles.toolbarButton, GUILayout.Width(90f)))
+            if (GUILayout.Button("刷新", EditorStyles.toolbarButton, GUILayout.Width(50f))) Reload();
+            if (GUILayout.Button("重建索引", EditorStyles.toolbarButton, GUILayout.Width(70f)))
             {
                 VfxLibrary.RebuildIndex();
                 Reload();
             }
-            if (_unindexed.Count > 0 && GUILayout.Button("Adopt Unindexed", EditorStyles.toolbarButton, GUILayout.Width(110f)))
+            if (_unindexed.Count > 0 && GUILayout.Button("收编外部文件夹", EditorStyles.toolbarButton, GUILayout.Width(110f)))
                 AdoptUnindexed();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("Save Selection to Library", EditorStyles.toolbarButton, GUILayout.Width(160f)))
+            if (GUILayout.Button("保存选中到资源库", EditorStyles.toolbarButton, GUILayout.Width(130f)))
                 SaveSelection();
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("Library path", GUILayout.Width(70f));
+            EditorGUILayout.LabelField("资源库路径", GUILayout.Width(62f));
             var newPath = EditorGUILayout.TextField(VfxSettings.LibraryPath);
             if (newPath != VfxSettings.LibraryPath)
             {
                 VfxSettings.LibraryPath = newPath;
                 Reload();
             }
-            EditorGUILayout.LabelField("Target folder", GUILayout.Width(80f));
+            EditorGUILayout.LabelField("导入到", GUILayout.Width(42f));
             _targetFolder = EditorGUILayout.TextField(_targetFolder);
             EditorGUILayout.EndHorizontal();
         }
@@ -84,7 +86,7 @@ namespace VFXHub
         private void DrawCategories()
         {
             EditorGUILayout.BeginVertical(GUILayout.Width(140f));
-            EditorGUILayout.LabelField("Categories", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("分类", EditorStyles.boldLabel);
             _search = EditorGUILayout.TextField(_search);
             _catScroll = EditorGUILayout.BeginScrollView(_catScroll);
             var categories = new List<string> { "All" };
@@ -97,11 +99,19 @@ namespace VFXHub
                     fontStyle = selected ? FontStyle.Bold : FontStyle.Normal,
                     normal = { textColor = selected ? Color.white : new Color(0.75f, 0.75f, 0.75f) }
                 };
-                if (GUILayout.Button($"{category} ({CountIn(category)})", style))
+                if (GUILayout.Button($"{CategoryLabel(category)} ({CountIn(category)})", style))
                     _selectedCategory = category;
             }
             EditorGUILayout.EndScrollView();
             EditorGUILayout.EndVertical();
+        }
+
+        private static string CategoryLabel(string category)
+        {
+            if (category == "All") return "全部";
+            if (category == "uncategorized") return "未分类";
+            if (category == "unindexed") return "未索引";
+            return category;
         }
 
         private int CountIn(string category)
@@ -122,7 +132,7 @@ namespace VFXHub
             _gridScroll = EditorGUILayout.BeginScrollView(_gridScroll);
             var list = Filtered();
             if (list.Count == 0)
-                GUILayout.Label("No entries. Select assets in Project window and click 'Save Selection to Library'.", EditorStyles.wordWrappedLabel);
+                GUILayout.Label("资源库为空。在 Project 窗口选中预制体后点「保存选中到资源库」。", EditorStyles.wordWrappedLabel);
             int perRow = Mathf.Max(1, (int)((position.width - 460f) / CardWidth));
             for (int i = 0; i < list.Count; i += perRow)
             {
@@ -141,13 +151,20 @@ namespace VFXHub
             if (selected) style.normal.background = EditorGUIUtility.whiteTexture;
             EditorGUILayout.BeginVertical(style);
             var rect = GUILayoutUtility.GetRect(ThumbSize, ThumbSize, GUILayout.Width(ThumbSize));
-            GUI.DrawTexture(rect, GetThumb(entry));
+            var thumb = GetThumb(entry);
+            if (thumb != null)
+                GUI.DrawTexture(rect, thumb);
+            else
+            {
+                EditorGUI.DrawRect(rect, new Color(0.23f, 0.23f, 0.23f));
+                GUI.Label(rect, "无预览", new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter });
+            }
             if (selected) GUI.Box(rect, "", new GUIStyle("SelectionRect") { fixedWidth = ThumbSize, fixedHeight = ThumbSize });
             EditorGUILayout.LabelField(entry.name, EditorStyles.boldLabel, GUILayout.Width(CardWidth - 20f));
             var compat = VfxCompatibility.Evaluate(entry);
             var prevColor = GUI.contentColor;
             GUI.contentColor = LevelColor(compat.level);
-            EditorGUILayout.LabelField($"{string.Join("/", entry.pipeline)} · {compat.level}", EditorStyles.miniLabel, GUILayout.Width(CardWidth - 20f));
+            EditorGUILayout.LabelField($"{string.Join("/", entry.pipeline.Select(PipelineLabel))} · {LevelLabel(compat.level)}", EditorStyles.miniLabel, GUILayout.Width(CardWidth - 20f));
             GUI.contentColor = prevColor;
             if (Event.current.type == EventType.MouseDown && rect.Contains(Event.current.mousePosition))
             {
@@ -156,6 +173,23 @@ namespace VFXHub
                 Repaint();
             }
             EditorGUILayout.EndVertical();
+        }
+
+        private static string PipelineLabel(string pipeline)
+        {
+            if (pipeline == "Built-in") return "内置管线";
+            return pipeline;
+        }
+
+        private static string LevelLabel(string level)
+        {
+            switch (level)
+            {
+                case "compatible": return "兼容";
+                case "warning": return "警告";
+                case "incompatible": return "不兼容";
+                default: return "未验证";
+            }
         }
 
         private static Color LevelColor(string level)
@@ -171,9 +205,9 @@ namespace VFXHub
 
         private Texture2D GetThumb(EntryManifest entry)
         {
-            if (string.IsNullOrEmpty(entry.thumbnail)) return EditorGUIUtility.whiteTexture;
+            if (string.IsNullOrEmpty(entry.thumbnail)) return null;
             var path = Path.Combine(VfxLibrary.EntryFolder(entry.id), entry.thumbnail);
-            if (!File.Exists(path)) return EditorGUIUtility.whiteTexture;
+            if (!File.Exists(path)) return null;
             var key = path + File.GetLastWriteTimeUtc(path);
             if (_thumbs.TryGetValue(key, out var cached)) return cached;
             var tex = new Texture2D(2, 2);
@@ -182,7 +216,22 @@ namespace VFXHub
                 _thumbs[key] = tex;
                 return tex;
             }
-            return EditorGUIUtility.whiteTexture;
+            return null;
+        }
+
+        internal static string TypeGroup(string assetType)
+        {
+            switch ((assetType ?? "").ToLowerInvariant())
+            {
+                case "prefab": return "预制体";
+                case "mat": return "材质";
+                case "png": case "jpg": case "jpeg": case "tga": case "psd": case "tif": case "tiff": case "exr": case "hdr": case "bmp": case "gif": return "贴图";
+                case "shader": case "shadergraph": case "shadersubgraph": case "cginc": case "hlsl": case "glslinc": case "compute": return "着色器";
+                case "anim": case "controller": case "overridecontroller": case "mask": return "动画";
+                case "fbx": case "obj": case "dae": return "模型";
+                case "wav": case "mp3": case "ogg": return "音频";
+                default: return "其他";
+            }
         }
 
         private void DrawDetails()
@@ -192,43 +241,61 @@ namespace VFXHub
             var entry = _entries.FirstOrDefault(e => e.id == _selectedEntryId);
             if (entry == null)
             {
-                GUILayout.Label("Select an entry to see details.", EditorStyles.wordWrappedLabel);
+                GUILayout.Label("点击左侧卡片查看详情。", EditorStyles.wordWrappedLabel);
             }
             else
             {
                 EditorGUILayout.LabelField(entry.name, EditorStyles.boldLabel);
-                EditorGUILayout.LabelField("Category", entry.category);
-                EditorGUILayout.LabelField("Saved with", entry.savedWithUnity);
-                EditorGUILayout.LabelField("Saved at", entry.savedAt);
-                EditorGUILayout.LabelField("Pipeline", string.Join(", ", entry.pipeline));
-                EditorGUILayout.LabelField("Files", entry.files.Count.ToString());
-                EditorGUILayout.LabelField("External refs", entry.externalRefs.Count.ToString());
+                EditorGUILayout.LabelField("分类", CategoryLabel(entry.category));
+                EditorGUILayout.LabelField("保存版本", entry.savedWithUnity);
+                EditorGUILayout.LabelField("保存时间", entry.savedAt);
+                EditorGUILayout.LabelField("渲染管线", string.Join(", ", entry.pipeline.Select(PipelineLabel)));
+                EditorGUILayout.LabelField("文件数", entry.files.Count.ToString());
+                EditorGUILayout.LabelField("外部引用", entry.externalRefs.Count.ToString());
+
+                var summary = string.Join(" · ", GroupOrder
+                    .Select(g => (g, n: entry.files.Count(f => TypeGroup(f.assetType) == g)))
+                    .Where(x => x.n > 0)
+                    .Select(x => $"{x.g} {x.n}"));
+                EditorGUILayout.LabelField("内容构成", summary);
 
                 var compat = VfxCompatibility.Evaluate(entry);
                 var prev = GUI.contentColor;
                 GUI.contentColor = LevelColor(compat.level);
-                EditorGUILayout.LabelField("Compatibility: " + compat.level, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("兼容性：" + LevelLabel(compat.level), EditorStyles.boldLabel);
                 GUI.contentColor = prev;
                 foreach (var message in compat.messages)
                     EditorGUILayout.HelpBox(message, MessageType.Warning);
 
                 EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Files (tick to include in import)", EditorStyles.boldLabel);
-                foreach (var file in entry.files)
+                EditorGUILayout.LabelField("导入文件勾选（按类型分组，可单独提取）", EditorStyles.boldLabel);
+                foreach (var group in GroupOrder)
                 {
-                    var on = _importSelection.Contains(file.relPath);
-                    var next = EditorGUILayout.ToggleLeft(file.relPath, on, EditorStyles.miniLabel);
-                    if (next != on)
+                    var files = entry.files.Where(f => TypeGroup(f.assetType) == group).ToList();
+                    if (files.Count == 0) continue;
+                    EditorGUILayout.BeginHorizontal();
+                    EditorGUILayout.LabelField($"{group} ({files.Count})", EditorStyles.miniBoldLabel);
+                    if (GUILayout.Button("全选", EditorStyles.miniButton, GUILayout.Width(36f)))
+                        foreach (var f in files) _importSelection.Add(f.relPath);
+                    if (GUILayout.Button("清空", EditorStyles.miniButton, GUILayout.Width(36f)))
+                        foreach (var f in files) _importSelection.Remove(f.relPath);
+                    EditorGUILayout.EndHorizontal();
+                    foreach (var file in files)
                     {
-                        if (next) _importSelection.Add(file.relPath);
-                        else _importSelection.Remove(file.relPath);
+                        var on = _importSelection.Contains(file.relPath);
+                        var next = EditorGUILayout.ToggleLeft("  " + file.relPath, on, EditorStyles.miniLabel);
+                        if (next != on)
+                        {
+                            if (next) _importSelection.Add(file.relPath);
+                            else _importSelection.Remove(file.relPath);
+                        }
                     }
                 }
 
                 EditorGUILayout.Space();
                 EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button("Import All")) DoImport(entry, null);
-                if (GUILayout.Button("Import Selected")) DoImport(entry, _importSelection);
+                if (GUILayout.Button("导入全部")) DoImport(entry, null);
+                if (GUILayout.Button("导入所选")) DoImport(entry, _importSelection);
                 EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndScrollView();
@@ -240,8 +307,8 @@ namespace VFXHub
         private void DoImport(EntryManifest entry, HashSet<string> selection)
         {
             var report = VfxImporter.ImportEntry(entry.id, _targetFolder + "/" + Sanitize(entry.name), selection);
-            _lastReport = $"imported={report.imported.Count} reused={report.reused.Count} skipped={report.skipped.Count}\n" +
-                          (report.warnings.Count == 0 ? "no warnings" : string.Join("\n", report.warnings));
+            _lastReport = $"导入={report.imported.Count} 复用={report.reused.Count} 跳过={report.skipped.Count}\n" +
+                          (report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             AssetDatabase.Refresh();
         }
 
@@ -253,15 +320,15 @@ namespace VFXHub
                 .ToArray();
             if (paths.Length == 0)
             {
-                EditorUtility.DisplayDialog("VFX Hub", "Select assets (prefabs) in the Project window first.", "OK");
+                EditorUtility.DisplayDialog("VFX 资源库", "请先在 Project 窗口选中资源（预制体）。", "好");
                 return;
             }
             var category = _selectedCategory == "All" ? "uncategorized" : _selectedCategory;
             var report = VfxPackager.SaveToLibrary(paths, category);
             foreach (var root in paths.Where(p => p.EndsWith(".prefab")))
                 VfxThumbnailCapture.Request(root, report.entryId);
-            _lastReport = $"saved files={report.copiedFiles} externalRefs={report.externalRefs}\n" +
-                          (report.warnings.Count == 0 ? "no warnings" : string.Join("\n", report.warnings));
+            _lastReport = $"已保存 文件={report.copiedFiles} 外部引用={report.externalRefs}\n" +
+                          (report.warnings.Count == 0 ? "无警告" : string.Join("\n", report.warnings));
             Reload();
         }
 

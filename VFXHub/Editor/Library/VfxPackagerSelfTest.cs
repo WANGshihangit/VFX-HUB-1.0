@@ -9,7 +9,7 @@ namespace VFXHub
     {
         internal const string TestFolder = "Assets/VFXHubSelfTestTmp";
 
-        [MenuItem("Window/VFX Hub/Run Packager Self Test")]
+        [MenuItem("Window/VFX Hub/自检：入库打包")]
         public static void Run()
         {
             var testRoot = Path.Combine(Path.GetTempPath(), "vfxhub_selftest_pack");
