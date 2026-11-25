@@ -9,6 +9,8 @@ namespace VFXHub
         public string relPath;
         public string guid;
         public string assetType;
+        public string displayName = "";
+        public string previewFile = "";
         public string category = "";
     }
 
@@ -27,6 +29,7 @@ namespace VFXHub
         public string name;
         public string category = "uncategorized";
         public List<string> tags = new List<string>();
+        public string sourcePackage = "";
         public string savedWithUnity = "";
         public string savedAt = "";
         public int revision = 1;

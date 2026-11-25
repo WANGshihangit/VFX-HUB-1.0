@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VFXHub.LibraryManager</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../VFXHub/Editor/Library/EntryManifest.cs" Link="Shared/EntryManifest.cs" />
+    <Compile Include="../VFXHub/Editor/Library/LibraryFiles.cs" Link="Shared/LibraryFiles.cs" />
+    <Compile Include="../VFXHub/Editor/Library/PackageGrouping.cs" Link="Shared/PackageGrouping.cs" />
+    <Compile Include="../VFXHub/Editor/Library/PipelineDetector.cs" Link="Shared/PipelineDetector.cs" />
+    <Compile Include="../VFXHub/Editor/ShaderSuites/UnityPackageReader.cs" Link="Shared/UnityPackageReader.cs" />
+    <Compile Include="../VFXHub/Editor/UI/TgaDecoder.cs" Link="Shared/TgaDecoder.cs" />
+  </ItemGroup>
+</Project>

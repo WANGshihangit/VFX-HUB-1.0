@@ -19,6 +19,7 @@ namespace VFXHub
     {
         public static PackReport SaveToLibrary(string[] rootAssetPaths, string category, string existingEntryId = null)
         {
+            using var libraryLock = LibraryFiles.Lock(VfxLibrary.RootPath);
             var report = new PackReport();
             var roots = rootAssetPaths.Where(p => p.StartsWith("Assets/")).Distinct().ToList();
             if (roots.Count == 0)

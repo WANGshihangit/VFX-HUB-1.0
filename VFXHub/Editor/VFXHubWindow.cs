@@ -637,6 +637,9 @@ namespace VFXHub
             public string Key => entry.id + "|" + file.relPath;
         }
 
+        private static string TextureDisplayName(EntryFileRecord file) =>
+            string.IsNullOrEmpty(file.displayName) ? Path.GetFileName(file.relPath) : file.displayName;
+
         private static string FileCategory(EntryFileRecord file)
         {
             return string.IsNullOrEmpty(file.category) ? "uncategorized" : file.category;
@@ -659,7 +662,8 @@ namespace VFXHub
         private bool TextureMatchesSearch(TextureItem item, string q)
         {
             if (string.IsNullOrEmpty(q)) return true;
-            return Path.GetFileName(item.file.relPath).ToLowerInvariant().Contains(q)
+            return TextureDisplayName(item.file).ToLowerInvariant().Contains(q)
+                   || Path.GetFileName(item.file.relPath).ToLowerInvariant().Contains(q)
                    || item.entry.name.ToLowerInvariant().Contains(q);
         }
 
@@ -778,7 +782,7 @@ namespace VFXHub
                 GUI.Label(rect, Path.GetExtension(item.file.relPath), CenteredMiniLabel);
             }
             if (selected) GUI.Box(rect, "", SelectionOverlay(TexThumb));
-            EditorGUILayout.LabelField(Path.GetFileName(item.file.relPath), EditorStyles.boldLabel, GUILayout.Width(TexCardWidth - 18f));
+            EditorGUILayout.LabelField(TextureDisplayName(item.file), EditorStyles.boldLabel, GUILayout.Width(TexCardWidth - 18f));
             EditorGUILayout.LabelField("来自「" + item.entry.name + "」", EditorStyles.miniLabel, GUILayout.Width(TexCardWidth - 18f));
             EditorGUILayout.LabelField(tex != null ? $"{tex.width}×{tex.height}" : Path.GetExtension(item.file.relPath).TrimStart('.'), EditorStyles.miniLabel, GUILayout.Width(TexCardWidth - 18f));
             var evt = Event.current;
@@ -804,7 +808,7 @@ namespace VFXHub
             }
             else
             {
-                EditorGUILayout.LabelField(Path.GetFileName(item.file.relPath), EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(TextureDisplayName(item.file), EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("所属条目", item.entry.name);
                 var texCats = VfxLibrary.ListTextureCategories();
                 var texCurrent = FileCategory(item.file);
@@ -1447,7 +1451,6 @@ namespace VFXHub
         {
             var report = PackageIngestor.IngestAll();
             Reload();
-            AdoptUnindexed();
             _lastReport = string.IsNullOrEmpty(report) ? "incoming 里没有可解包的 .unitypackage。" : $"unitypackage 投递处理：\n{report}";
         }
 

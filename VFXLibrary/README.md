@@ -10,7 +10,7 @@ entries/<id>/             一个特效一个条目
   manifest.json           条目清单：名称/分类/保存时的 Unity 版本与管线/文件记录/GUID/外部依赖包/根资源/缩略图
   files/Assets/...        原始文件字节拷贝，保留相对路径与 .meta（GUID 不变）
   thumb.png               预览图（插件在场景里实跑粒子系统渲染生成）
-incoming/                 外部投递进来的 .unitypackage；解包后移入 incoming/processed/
+incoming/                 脚本投递的临时包放在 staged/，写入条目和索引后自动清理；手动放入的包保留在原位置
 shader-state.json         Shader 套件安装台账，按项目根路径分组记录
 ```
 

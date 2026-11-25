@@ -1,8 +1,10 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
+#if UNITY_EDITOR
 using UnityEditor;
 using UnityEngine;
+#endif
 
 namespace VFXHub
 {
@@ -11,6 +13,7 @@ namespace VFXHub
         private static readonly Regex RenderPipelineTag = new Regex("\"RenderPipeline\"\\s*=\\s*\"(\\w+)\"", RegexOptions.Compiled);
         private static readonly Regex MatShaderGuid = new Regex("m_Shader:\\s*\\{\\s*guid:\\s*([0-9a-f]+)", RegexOptions.Compiled);
 
+#if UNITY_EDITOR
         public static List<string> Detect(IEnumerable<string> materialPaths, IEnumerable<string> shaderPaths)
         {
             var result = new HashSet<string>();
@@ -24,6 +27,8 @@ namespace VFXHub
                 result.UnionWith(ClassifyShader(shaderPath));
             return new List<string>(result);
         }
+
+#endif
 
         public static List<string> DetectOffline(EntryManifest manifest, string entryFolder)
         {

@@ -18,7 +18,8 @@ namespace VFXHub
     {
         public static string DefaultTargetFolder(EntryManifest manifest)
         {
-            var safe = string.Join("_", manifest.name.Split(Path.GetInvalidFileNameChars()));
+            var safe = string.Join("_", manifest.name.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.', ' ');
+            if (string.IsNullOrEmpty(safe)) safe = manifest.id;
             return "Assets/VFXHubImported/" + safe;
         }
 
@@ -66,6 +67,12 @@ namespace VFXHub
                 }
 
                 var dest = Path.Combine(targetFolder, relInTarget.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(dest) || Directory.Exists(dest) || File.Exists(dest + ".meta"))
+                {
+                    report.skipped.Add($"{file.relPath}（目标路径已占用：{relDest}，未覆盖）");
+                    report.warnings.Add($"目标路径冲突跳过：{relDest}。请更换导入文件夹。");
+                    continue;
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
                 File.Copy(src, dest, true);
                 if (File.Exists(src + ".meta")) File.Copy(src + ".meta", dest + ".meta", true);

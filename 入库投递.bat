@@ -1,7 +1,8 @@
 @echo off
-setlocal enabledelayedexpansion
+setlocal DisableDelayedExpansion
 set "LIB=%~dp0VFXLibrary\entries"
-set "INCOMING=%~dp0VFXLibrary\incoming"
+set "QUEUE=%~dp0VFXLibrary\incoming\staged"
+setlocal EnableDelayedExpansion
 
 if "%~1"=="" (
   echo 用法一：把特效文件夹（含 .meta 的 Assets 子目录整体）直接拖到这个 bat 图标上。
@@ -15,20 +16,9 @@ if not exist "%LIB%" mkdir "%LIB%"
 
 :loop
 if "%~1"=="" goto done
+if /I "%~x1"==".unitypackage" goto queuePackage
 for %%I in ("%~1") do set "SRC=%%~fI"
 for %%I in ("%~1") do set "NAME=%%~nxI"
-for %%I in ("%~1") do set "EXT=%%~xI"
-
-if /I "!EXT!"==".unitypackage" (
-  if not exist "%INCOMING%" mkdir "%INCOMING%"
-  copy /Y "!SRC!" "%INCOMING%" >nul
-  if errorlevel 1 (
-    echo [失败] 拷贝出错：!SRC!
-  ) else (
-    echo [已投递] !NAME! -^> VFXLibrary\incoming
-  )
-  goto next
-)
 
 dir /a:d "!SRC!" >nul 2>&1
 if errorlevel 1 (
@@ -51,6 +41,31 @@ if errorlevel 8 (
 ) else (
   echo [已投递] !NAME! -^> !DEST!
 )
+
+goto next
+
+:queuePackage
+setlocal DisableDelayedExpansion
+if not exist "%QUEUE%\" mkdir "%QUEUE%"
+if not exist "%QUEUE%\" goto packageFailed
+
+:reservePackage
+set "JOB=%QUEUE%\%RANDOM%-%RANDOM%-%RANDOM%"
+if exist "%JOB%\" goto reservePackage
+mkdir "%JOB%" 2>nul
+if errorlevel 1 goto packageFailed
+copy /Y "%~f1" "%JOB%\%~nx1" >nul
+if errorlevel 1 goto packageFailed
+> "%JOB%\.vfxhub-copy" echo VFXHub package copy 1
+if errorlevel 1 goto packageFailed
+echo [已投递] "%~nx1" -^> VFXLibrary\incoming\staged
+endlocal
+goto next
+
+:packageFailed
+echo [失败] 拷贝出错："%~f1"
+endlocal
+goto next
 
 :next
 shift

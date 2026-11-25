@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -49,42 +50,107 @@ namespace VFXHub
 
         private static void TestPackageIngest()
         {
-            var srcDir = VfxLibrary.DefaultShaderSourcePath;
-            if (!Directory.Exists(srcDir))
-            {
-                Debug.Log("VFXHUB_SELFTEST SKIP: package ingest (shader dir missing)");
-                return;
-            }
-            var pkgs = Directory.GetFiles(srcDir, "*.unitypackage");
-            if (pkgs.Length == 0)
-            {
-                Debug.Log("VFXHUB_SELFTEST SKIP: package ingest (no unitypackage found)");
-                return;
-            }
-            var pkg = pkgs[0];
-            foreach (var p in pkgs)
-                if (new FileInfo(p).Length < new FileInfo(pkg).Length) pkg = p;
-            var name = Path.GetFileNameWithoutExtension(pkg);
-
+            const string asset = "Assets/Fixture/Texture.png";
+            const string guid = "0123456789abcdef0123456789abcdef";
             var incoming = PackageIngestor.IncomingPath;
-            Directory.CreateDirectory(incoming);
-            File.Copy(pkg, Path.Combine(incoming, Path.GetFileName(pkg)), true);
+            var sourceDir = Path.Combine(VfxLibrary.RootPath, "source-fixtures");
+            var archive = Path.Combine(incoming, "processed");
+            Directory.CreateDirectory(sourceDir);
+            Directory.CreateDirectory(archive);
 
+            var original = Path.Combine(sourceDir, "Fixture.unitypackage");
+            WriteTestPackage(original, (guid, asset));
+            var originalBytes = File.ReadAllBytes(original);
+            var legacyArchive = Path.Combine(archive, "Fixture.unitypackage");
+            File.Copy(original, legacyArchive);
+
+            var success = StageTestCopy("good", original);
+            var manual = Path.Combine(incoming, Path.GetFileName(original));
+            File.Copy(original, manual);
+            var bad = Path.Combine(sourceDir, "Bad.unitypackage");
+            WriteTestPackage(bad, (guid, asset), ("fedcba9876543210fedcba9876543210", "Assets/../Outside.png"));
+            var failed = StageTestCopy("bad", bad);
+
+            var unmarked = Path.Combine(incoming, PackageIngestor.StagedFolderName, "unmarked");
+            Directory.CreateDirectory(unmarked);
+            var unmarkedCopy = Path.Combine(unmarked, Path.GetFileName(original));
+            File.Copy(original, unmarkedCopy);
+
+            var startCount = VfxLibrary.LoadIndex().entries.Count;
             var report = PackageIngestor.IngestAll();
             Debug.Log("VFXHUB_SELFTEST ingest report: " + report);
-            Assert(PackageIngestor.ListIncoming().Count == 0, "incoming drained after ingest");
-            Assert(File.Exists(Path.Combine(incoming, "processed", Path.GetFileName(pkg))), "processed package kept");
-            var entryDir = Path.Combine(VfxLibrary.EntriesPath, name);
-            Assert(Directory.Exists(entryDir), "entry folder extracted");
-            var metas = Directory.GetFiles(entryDir, "*.meta", SearchOption.AllDirectories);
-            Assert(Directory.GetFiles(entryDir, "*", SearchOption.AllDirectories).Length > metas.Length, "extracted files present");
-            var unindexed = VfxLibrary.ListUnindexedFolders();
-            Assert(unindexed.Contains(name), "extracted entry shows as unindexed");
-            Assert(report.Contains("条目"), "report mentions created entry");
-
-            File.Copy(pkg, Path.Combine(incoming, Path.GetFileName(pkg)), true);
+            Assert(report.Contains("已入库") && report.Contains("入库失败"), "successful and failed packages reported");
+            var imported = VfxLibrary.ListEntries().Where(e => e.sourcePackage == Path.GetFileName(original)).ToList();
+            Assert(imported.Count == 2 && VfxLibrary.LoadIndex().entries.Count == startCount + 2,
+                "both successful copies indexed once, failed package not indexed");
+            foreach (var entry in imported)
+            {
+                Assert(entry.files.Count == 1 && entry.files[0].relPath == asset && entry.files[0].guid == guid,
+                    "manifest keeps original path and GUID");
+                var file = Path.Combine(VfxLibrary.EntryFolder(entry.id), "files", asset);
+                Assert(File.Exists(file) && File.Exists(file + ".meta"), "asset and meta published before source cleanup");
+            }
+            Assert(!File.Exists(success), "marked temporary copy removed");
+            Assert(File.Exists(failed) && PackageIngestor.ListIncoming().SequenceEqual(new[] { failed }),
+                "failed copy remains queued and completed manual source is no longer pending");
+            Assert(new[] { original, manual, legacyArchive, unmarkedCopy }.All(p => File.ReadAllBytes(p).SequenceEqual(originalBytes)),
+                "original, manual source, old archive and unmarked source remain unchanged");
             PackageIngestor.IngestAll();
-            Assert(Directory.Exists(Path.Combine(VfxLibrary.EntriesPath, name + "-1")), "collision gets -1 suffix");
+            Assert(VfxLibrary.LoadIndex().entries.Count == startCount + 2 && File.Exists(failed),
+                "retry does not duplicate successful entries");
+
+            if (Application.platform == RuntimePlatform.WindowsEditor)
+            {
+                var locked = StageTestCopy("locked", original);
+                using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    var cleanupReport = PackageIngestor.IngestAll();
+                    Assert(cleanupReport.Contains("清理临时文件失败") && File.Exists(locked)
+                        && VfxLibrary.LoadIndex().entries.Count == startCount + 3, "cleanup failure retains the marked copy after indexing");
+                }
+                PackageIngestor.IngestAll();
+                Assert(!File.Exists(locked) && VfxLibrary.LoadIndex().entries.Count == startCount + 3,
+                    "cleanup retries without importing the same package again");
+            }
+        }
+
+        private static string StageTestCopy(string job, string original)
+        {
+            var directory = Path.Combine(PackageIngestor.IncomingPath, PackageIngestor.StagedFolderName, job);
+            Directory.CreateDirectory(directory);
+            var copy = Path.Combine(directory, Path.GetFileName(original));
+            File.Copy(original, copy);
+            File.WriteAllText(Path.Combine(directory, PackageIngestor.CopyMarkerName), PackageIngestor.CopyMarkerContent);
+            return copy;
+        }
+
+        private static void WriteTestPackage(string path, params (string guid, string assetPath)[] files)
+        {
+            using var stream = File.Create(path);
+            using var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Compress);
+            foreach (var (guid, assetPath) in files)
+            {
+                WriteTarMember(gzip, guid + "/asset", "test data");
+                WriteTarMember(gzip, guid + "/asset.meta", "fileFormatVersion: 2\nguid: " + guid + "\n");
+                WriteTarMember(gzip, guid + "/pathname", assetPath + "\n");
+            }
+            gzip.Write(new byte[1024], 0, 1024);
+        }
+
+        private static void WriteTarMember(Stream tar, string name, string content)
+        {
+            var body = System.Text.Encoding.UTF8.GetBytes(content);
+            var header = new byte[512];
+            System.Text.Encoding.ASCII.GetBytes(name).CopyTo(header, 0);
+            System.Text.Encoding.ASCII.GetBytes("0000644").CopyTo(header, 100);
+            System.Text.Encoding.ASCII.GetBytes(Convert.ToString(body.Length, 8).PadLeft(11, '0')).CopyTo(header, 124);
+            header[156] = (byte)'0';
+            for (var i = 148; i < 156; i++) header[i] = (byte)' ';
+            System.Text.Encoding.ASCII.GetBytes(Convert.ToString(header.Sum(b => (int)b), 8).PadLeft(6, '0') + "\0 ").CopyTo(header, 148);
+            tar.Write(header, 0, header.Length);
+            tar.Write(body, 0, body.Length);
+            var padding = new byte[(512 - body.Length % 512) % 512];
+            tar.Write(padding, 0, padding.Length);
         }
 
         private static void TestPackageSplit()
@@ -113,9 +179,10 @@ namespace VFXHub
 
             var report = PackageIngestor.IngestAll();
             Debug.Log("VFXHUB_SELFTEST split report: " + report);
-            Assert(report.Contains("拆出"), "multi-prefab package reports split");
+            Assert(report.Contains("已入库"), "multi-prefab package reports successful import");
 
-            var folders = VfxLibrary.ListUnindexedFolders();
+            var folders = VfxLibrary.ListEntries().Where(e => e.sourcePackage == Path.GetFileName(pkg))
+                .Select(e => e.id).ToList();
             Assert(folders.Count >= 2, $"split produced >=2 entries, got {folders.Count}");
             var withPrefab = 0;
             foreach (var folder in folders)

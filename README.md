@@ -1,22 +1,38 @@
 # VFX Hub — Unity 特效资源中心
 
-个人特效资产管理系统：**独立于项目的特效资源库文件夹 + Unity 编辑器插件**。按需导入、依赖完整、冲突先检、删除有保护。不点导入，插件不碰当前项目。
+个人特效资产管理系统：**独立资源库 + Windows 桌面管理器 + Unity 编辑器插件**。按需导入、依赖完整、冲突先检、删除有保护。不点导入，插件不碰当前项目。
 
 ## 目录结构
 
 ```
-VFXHub/              插件本体（UPM 包结构，纯 C# Editor 代码，约 290 KB）
+VFXHub/              Unity 插件（UPM 包结构）
+VFXHub.Desktop/      独立 Windows 资源库管理器（WPF + C#）
 VFXLibrary/          特效资源库（数据，不入库到 git）
   index.json         库索引（分类、贴图分类、条目列表）
+  desktop-order.json 桌面管理器保存的手动顺序
   entries/<id>/      一个特效一个条目：manifest.json + files/Assets/... + thumb.png
-  incoming/          外部投递的 .unitypackage 落这里，解包后移入 incoming/processed/
+  incoming/          旧版脚本的待入库包放在 staged/，条目写入成功后自动清理临时副本
   shader-state.json  各项目的 Shader 套件安装台账
 shader/              第三方 Shader 安装包放置处（空目录，包体因许可证不入库，见 shader/README.md）
 入库投递.bat         不打开 Unity 也能往库里投递资源（拖文件夹或 .unitypackage 上去）
 logs/                本地批处理自检日志（不入库）
 ```
 
-## 安装
+## Windows 桌面管理器
+
+打开放在仓库 `dist/VFXHub.LibraryManager/` 下的 `VFXHub.LibraryManager.exe`。从源码构建需要 .NET 8 SDK。在仓库根目录运行下面的命令。
+
+```powershell
+dotnet publish .\VFXHub.Desktop -c Release -r win-x64 --self-contained false -o .\dist\VFXHub.LibraryManager
+```
+
+框架依赖版需要 Windows x64 .NET 8 Desktop Runtime。桌面管理器默认查找旁边或上层的 `VFXLibrary`，也可以点「选择资源库」与插件使用同一文件夹。
+
+1. 拖入 `.unitypackage`、贴图或贴图文件夹，勾选想保留的资源组并入库。
+2. 在「特效与资源组」或「贴图墙」中搜索、分类、改显示名。切换到「手动顺序」后，可拖拽或用「上移」「下移」调整。全库和各分类各自保存顺序。
+3. 回到 Unity 的 VFX Hub，点「刷新」，选择单个特效或贴图导入。静态封面可以使用包内预览或自行指定图片。
+
+## 安装 Unity 插件
 
 **只用一种方法：Unity 自带的 Package Manager 界面装。不用改任何 JSON，也不用管路径怎么写。**
 

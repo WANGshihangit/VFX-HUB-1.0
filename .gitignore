@@ -26,3 +26,7 @@ logs/
 /obj/
 /Bin/
 /.vs/
+
+# Desktop build outputs
+/VFXHub.Desktop/bin/
+/VFXHub.Desktop/obj/

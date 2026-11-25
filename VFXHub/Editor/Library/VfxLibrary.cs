@@ -42,6 +42,7 @@ namespace VFXHub
 
         public static void EnsureStructure()
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             Directory.CreateDirectory(EntriesPath);
             if (!File.Exists(IndexPath))
                 SaveIndex(new LibraryIndex());
@@ -50,13 +51,14 @@ namespace VFXHub
         public static LibraryIndex LoadIndex()
         {
             if (!File.Exists(IndexPath)) return new LibraryIndex();
-            return JsonUtility.FromJson<LibraryIndex>(File.ReadAllText(IndexPath));
+            return JsonUtility.FromJson<LibraryIndex>(LibraryFiles.ReadText(IndexPath));
         }
 
         public static void SaveIndex(LibraryIndex index)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             Directory.CreateDirectory(RootPath);
-            File.WriteAllText(IndexPath, JsonUtility.ToJson(index, true));
+            LibraryFiles.WriteText(IndexPath, JsonUtility.ToJson(index, true));
         }
 
         public static string EntryFolder(string entryId) => Path.Combine(EntriesPath, entryId);
@@ -65,18 +67,20 @@ namespace VFXHub
         {
             var path = Path.Combine(EntryFolder(entryId), ManifestFileName);
             if (!File.Exists(path)) return null;
-            return JsonUtility.FromJson<EntryManifest>(File.ReadAllText(path));
+            return JsonUtility.FromJson<EntryManifest>(LibraryFiles.ReadText(path));
         }
 
         public static void WriteManifest(EntryManifest manifest)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var folder = EntryFolder(manifest.id);
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, ManifestFileName), JsonUtility.ToJson(manifest, true));
+            LibraryFiles.WriteText(Path.Combine(folder, ManifestFileName), JsonUtility.ToJson(manifest, true));
         }
 
         public static List<EntryManifest> ListEntries()
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var result = new List<EntryManifest>();
             if (!Directory.Exists(EntriesPath)) return result;
             foreach (var dir in Directory.GetDirectories(EntriesPath))
@@ -99,6 +103,7 @@ namespace VFXHub
 
         public static EntryManifest CreateEntry(string name, string category)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             EnsureStructure();
             var manifest = new EntryManifest
             {
@@ -125,6 +130,7 @@ namespace VFXHub
 
         public static void RebuildIndex()
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var index = LoadIndex();
             index.entries.Clear();
             foreach (var manifest in ListEntries())
@@ -150,6 +156,7 @@ namespace VFXHub
 
         public static void DeleteEntry(string entryId)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var folder = EntryFolder(entryId);
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             var index = LoadIndex();
@@ -159,6 +166,7 @@ namespace VFXHub
 
         public static void DeleteFiles(string entryId, IEnumerable<string> relPaths)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var manifest = ReadManifest(entryId);
             if (manifest == null) return;
             var targets = new HashSet<string>(relPaths);
@@ -235,6 +243,7 @@ namespace VFXHub
 
         public static void EnsureCategory(string name)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             if (string.IsNullOrEmpty(name)) return;
             var index = LoadIndex();
             if (!index.categories.Contains(name))
@@ -246,6 +255,7 @@ namespace VFXHub
 
         public static void DeleteCategory(string name)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var index = LoadIndex();
             index.categories.Remove(name);
             SaveIndex(index);
@@ -272,6 +282,7 @@ namespace VFXHub
 
         public static void EnsureTextureCategory(string name)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             if (string.IsNullOrEmpty(name)) return;
             var index = LoadIndex();
             if (!index.textureCategories.Contains(name))
@@ -283,6 +294,7 @@ namespace VFXHub
 
         public static void DeleteTextureCategory(string name)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var index = LoadIndex();
             index.textureCategories.Remove(name);
             SaveIndex(index);
@@ -301,6 +313,7 @@ namespace VFXHub
 
         public static void SetFileCategory(string entryId, string relPath, string category)
         {
+            using var libraryLock = LibraryFiles.Lock(RootPath);
             var manifest = ReadManifest(entryId);
             if (manifest == null) return;
             var changed = false;
