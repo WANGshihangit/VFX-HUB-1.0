@@ -20,7 +20,7 @@ namespace VFXHub
         {
             var safe = string.Join("_", manifest.name.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.', ' ');
             if (string.IsNullOrEmpty(safe)) safe = manifest.id;
-            return "Assets/VFXHubImported/" + safe;
+            return VfxSettings.DefaultTargetFolder + "/" + safe;
         }
 
         public static ImportReport ImportEntry(string entryId, string targetFolder, HashSet<string> selectedRelPaths = null)

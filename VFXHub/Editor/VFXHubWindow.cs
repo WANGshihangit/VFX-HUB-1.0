@@ -28,7 +28,7 @@ namespace VFXHub
         private string _selectedCategory = "All";
         private string _selectedEntryId;
         private HashSet<string> _importSelection = new HashSet<string>();
-        private string _targetFolder = "Assets/VFXHubImported";
+        private string _targetFolder;
         private string _reportText = "";
         private bool _reportExpanded;
         private bool _reportLayoutExpanded;
@@ -140,6 +140,7 @@ namespace VFXHub
 
         private void OnEnable()
         {
+            _targetFolder = VfxSettings.TargetFolder;
             VfxThumbnailCapture.OnCaptured += OnThumbCaptured;
             EditorApplication.projectChanged += RefreshDetailPrefabAvailability;
             Reload();
@@ -317,9 +318,14 @@ namespace VFXHub
                     Reload();
                 }
                 EditorGUILayout.LabelField("导入到", GUILayout.Width(42f));
-                _targetFolder = EditorGUILayout.TextField(_targetFolder);
+                var target = EditorGUILayout.TextField(_targetFolder);
                 if (GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(40f)))
-                    _targetFolder = "Assets/VFXHubImported";
+                    target = VfxSettings.DefaultTargetFolder;
+                if (target != _targetFolder)
+                {
+                    _targetFolder = target;
+                    VfxSettings.TargetFolder = target;
+                }
             }
             EditorGUILayout.EndHorizontal();
         }
