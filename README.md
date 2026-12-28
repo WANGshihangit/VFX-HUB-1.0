@@ -32,6 +32,12 @@ Git URL 的 path 参数指向包含 package.json 的 VFXHub 子目录，参考 [
 
 ## Windows 桌面管理器
 
+### 免编译 Windows 下载（推荐）
+
+[下载 VFX Hub 2.0 Windows x64 ZIP](https://github.com/WANGshihangit/VFX-HUB-1.0/releases/tag/v2.0.0-preview.1)。解压整个压缩包，安装 .NET 8 Desktop Runtime (x64)，双击 Start-VFXHub.cmd。ZIP 同时含 VFXHub/package.json，可通过 Unity Package Manager 从磁盘安装插件。两端选择同一 VFXLibrary；所有第三方素材须自行准备。
+
+### 从源码构建
+
 桌面版本使用 .NET 8 / WPF，与 Unity 端共享索引数据。下载或克隆完整源码后，在仓库根目录运行：
 
 ```powershell
