@@ -72,6 +72,26 @@ public sealed partial class MainWindow
         string result;
         try
         {
+            var packages=sources.Where(s=>s.EndsWith(".unitypackage",StringComparison.OrdinalIgnoreCase)).ToList();
+            if(packages.Count>0)
+            {
+                if(packages.Count!=sources.Count)throw new IOException("请分开选择特效包和贴图");
+                var destLibrary=library;
+                var registered=new List<EntryManifest>();
+                foreach(var file in packages)
+                    registered.AddRange(await Task.Run(()=>DirectPackage.Register(destLibrary.Root,file)));
+                int count=registered.Count;
+                busy=false;
+                Scope.SelectedIndex=0;
+                Search.Text="";
+                page=0;
+                Category.SelectedItem=All;
+                SourceFilter.SelectedItem=All;
+                Refresh();
+                SetStatus($"已直接索引 {count} 个条目。缺失的动态预览在后台补录，不影响拖入项目。");
+                _=FillDesktopPreviews(destLibrary,registered);
+                return;
+            }
             var (groups, errors) = await Task.Run(() =>
             {
                 var found = new List<IncomingGroup>();

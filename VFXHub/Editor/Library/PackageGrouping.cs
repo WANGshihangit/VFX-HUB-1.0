@@ -14,7 +14,7 @@ namespace VFXHub
         private static readonly HashSet<string> TextRefExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "prefab", "unity", "mat", "controller", "overrideController", "playable",
-            "asset", "anim", "mask", "preset"
+            "asset", "anim", "mask", "preset", "shadergraph", "shadersubgraph"
         };
 
         private const long MaxParseSize = 8L * 1024 * 1024;
@@ -26,7 +26,7 @@ namespace VFXHub
             public List<UnityPackageEntry> files = new List<UnityPackageEntry>();
         }
 
-        internal static List<Group> SplitGroups(string pkgName, List<UnityPackageEntry> files)
+        internal static List<Group> SplitGroups(string pkgName, List<UnityPackageEntry> files, bool everyPrefab = false)
         {
             var guidToEntry = new Dictionary<string, UnityPackageEntry>();
             var refsByGuid = new Dictionary<string, List<string>>();
@@ -50,7 +50,7 @@ namespace VFXHub
             }
 
             var roots = guidToEntry
-                .Where(p => Ext(p.Value.path) == "prefab" && !referenced.Contains(p.Key))
+                .Where(p => Ext(p.Value.path) == "prefab" && (everyPrefab || !referenced.Contains(p.Key)))
                 .OrderBy(p => p.Value.path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -94,7 +94,13 @@ namespace VFXHub
 
         private static IEnumerable<string> Matches(UnityPackageEntry entry)
         {
-            return GuidPattern.Matches(Encoding.UTF8.GetString(entry.asset))
+            var text = Encoding.UTF8.GetString(entry.asset);
+            // Graph nodes embed escaped JSON, including subgraph and texture references.
+            var ext = Ext(entry.path);
+            if (ext == "shadergraph" || ext == "shadersubgraph")
+                text = Regex.Replace(text.Replace("\\\"", "\""), @"""guid""\s*:\s*""", "guid: ",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return GuidPattern.Matches(text)
                 .Cast<Match>()
                 .Select(m => m.Groups[1].Value.ToLowerInvariant());
         }

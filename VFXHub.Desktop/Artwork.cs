@@ -44,7 +44,7 @@ internal static class Artwork
         return image;
     }
 
-    private static BitmapSource LoadTga(byte[] bytes, int width)
+    internal static BitmapSource LoadTga(byte[] bytes, int width)
     {
         var pixels = TgaDecoder.Read(bytes, out var nativeWidth, out var nativeHeight);
         if (pixels == null) return null;

@@ -56,7 +56,7 @@ namespace VFXHub
                 preview.LastUse = ++activity;
                 return preview;
             }
-            var extension = Path.GetExtension(path).ToLowerInvariant();
+            var extension = Path.GetExtension(path.Substring(path.LastIndexOf('|')+1)).ToLowerInvariant();
             if ((extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga") && newlyVisible)
                 requested.Add(path);
             return null;
@@ -128,7 +128,8 @@ namespace VFXHub
         {
             try
             {
-                var file = new FileInfo(path);
+                var archive=path.IndexOf('|')>=0;
+                var file = new FileInfo(archive?path.Split('|')[0]:path);
                 if (!file.Exists) return null;
 
                 string hash;
@@ -142,8 +143,8 @@ namespace VFXHub
                 };
                 if (useCache && ReadCached(result)) return result;
 
-                result.Bytes = File.ReadAllBytes(path);
-                if (!string.Equals(Path.GetExtension(path), ".tga", StringComparison.OrdinalIgnoreCase)) return result;
+                result.Bytes = archive?DirectTexture.Read(path):File.ReadAllBytes(path);
+                if (!string.Equals(Path.GetExtension(path.Substring(path.LastIndexOf('|')+1)), ".tga", StringComparison.OrdinalIgnoreCase)) return result;
                 var pixels = TgaDecoder.Read(result.Bytes, out result.Width, out result.Height);
                 if (pixels == null) return null;
 

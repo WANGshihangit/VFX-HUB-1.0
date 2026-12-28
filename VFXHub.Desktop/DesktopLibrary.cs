@@ -54,6 +54,8 @@ internal sealed class DesktopLibrary
         try
         {
             if (item.File != null) return SafeFilePath(Path.Combine(entries, item.Entry.id), item.File.relPath);
+            var recorded=ClipInfo.Read(Root,item.Entry)?.Cover;
+            if(recorded!=null)return recorded;
             var cover = item.Entry.thumbnail;
             return string.IsNullOrEmpty(cover) || Path.GetFileName(cover) != cover
                 ? null : Path.Combine(entries, item.Entry.id, cover);
@@ -63,6 +65,8 @@ internal sealed class DesktopLibrary
 
     public string TexturePreviewPath(LibraryItem item)
     {
+        if(item.File!=null&&!string.IsNullOrEmpty(item.Entry.archivePath))
+            return DirectPackage.Thumbnail(Root,item.Entry,item.File);
         var name = item.File?.previewFile;
         return string.IsNullOrEmpty(name) || Path.GetFileName(name) != name
             ? null : Path.Combine(entries, item.Entry.id, "previews", name);

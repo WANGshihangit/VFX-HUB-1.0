@@ -50,6 +50,11 @@ public partial class MainWindow
                 }
             };
             Content = panel;
+            if(item.File==null){
+                MouseEnter+=(_,_)=>owner.HoverMovie(this,image);
+                MouseLeave+=(_,_)=>owner.EndHover(this);
+                Unloaded+=(_,_)=>owner.EndHover(this);
+            }
             ToolTip = item.Name;
             AllowDrop = true;
             PreviewMouseLeftButtonDown += (_, args) => start = owner.CanReorder ? args.GetPosition(this) : null;

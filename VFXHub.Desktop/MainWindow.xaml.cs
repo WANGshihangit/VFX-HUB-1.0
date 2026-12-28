@@ -8,7 +8,10 @@ namespace VFXHub.Desktop;
 
 public partial class MainWindow : Window
 {
-    private const int PageSize = 48;
+    // This entire current effect catalog fits on one continuously scrollable page.
+    // Keep bounded pages for the much larger texture wall and future libraries.
+    private int PageSize => Scope.SelectedIndex == 1 ? 48 : 192;
+    private long lastScroll;
     private const string All = "全部";
     private DesktopLibrary library;
     private List<EntryManifest> entries = new();
@@ -37,6 +40,11 @@ public partial class MainWindow : Window
         Sort.SelectionChanged += (_, _) => FilterChanged();
         Search.TextChanged += (_, _) => FilterChanged();
         Cards.SelectionChanged += (_, _) => ShowSelection();
+        Cards.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,e)=>{
+            if(e.VerticalChange==0&&e.HorizontalChange==0)return;
+            lastScroll=Environment.TickCount64;
+            if(hovering!=null)StopMovie();
+        }));
         PreviousPage.Click += (_, _) => { page--; DrawPage(); };
         NextPage.Click += (_, _) => { page++; DrawPage(); };
         Rename.Click += (_, _) => Organize(null, DisplayName.Text);
@@ -49,7 +57,9 @@ public partial class MainWindow : Window
         DragLeave += (_, _) => ShowDropNotice(false);
         Drop += OnWindowDrop;
 
-        var path = libraryPath ?? DesktopLibrary.DefaultRoot();
+        PlayClip.Click+=(_,_)=>OpenMovie();
+        Closed+=(_,_)=>StopMovie();
+        var path = libraryPath ?? LastRoot() ?? DesktopLibrary.DefaultRoot();
         if (!string.IsNullOrWhiteSpace(path)) library = new DesktopLibrary(path);
         Refresh();
     }
@@ -66,11 +76,13 @@ public partial class MainWindow : Window
         var picker = new OpenFolderDialog { Title = "选择 VFXLibrary 资源库文件夹" };
         if (picker.ShowDialog(this) != true) return;
         var path = picker.FolderName;
+        if(!ValidRoot(path)){MessageBox.Show("需要有效的 index.json 和 entries 目录");return;}
         var candidate = new DesktopLibrary(path);
         try
         {
             candidate.Load();
             library = candidate;
+            File.WriteAllText(Preference,path);
             page = 0;
             Refresh();
         }
@@ -85,7 +97,7 @@ public partial class MainWindow : Window
             (entries, index, ranks) = library?.Load() ?? (new(), new(), new());
             LibraryLocation.Text = library?.Root ?? "请选择 VFXLibrary 资源库";
             RebuildFilters(false, select);
-            SetStatus(library == null ? "选择现有资源库后即可导入。" : "拖入 .unitypackage、贴图或贴图文件夹即可预览入库内容。");
+            SetStatus(library == null ? "选择现有资源库后即可导入。" : "拖入特效包直接索引，悬停卡片生成动画。请保留原包位置。");
         }
         catch (Exception error) { SetStatus(error.Message); }
     }
@@ -146,6 +158,7 @@ public partial class MainWindow : Window
         var target = select.Length == 0 ? -1 : visible.FindIndex(item => item.Key == select[0]);
         if (target >= 0) page = target / PageSize;
         thumbnailLoad?.Cancel();
+        StopMovie();
         Cards.ItemsSource = null;
         pageCards.Clear();
 
@@ -158,7 +171,8 @@ public partial class MainWindow : Window
         EmptyState.Visibility = pageCards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyMessage.Text = library == null ? "请选择现有的 VFXLibrary 文件夹" :
             entries.Count == 0 ? "拖入资源包或贴图，开始整理资源库" : "当前筛选下没有资源";
-        Count.Text = $"{visible.Count} 项  ·  第 {page + 1} / {pageCount} 页";
+        Count.Text = pageCount==1 ? $"显示全部 {visible.Count} 项" :
+            $"显示 {page*PageSize+1}–{Math.Min((page+1)*PageSize,visible.Count)} / {visible.Count} 项 · 第 {page+1}/{pageCount} 页";
         ShowSelection();
         var nextLoad = new CancellationTokenSource();
         thumbnailLoad = nextLoad;
@@ -183,8 +197,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private static BitmapSource ReadArtwork(DesktopLibrary library, LibraryItem item, int width) =>
-        Artwork.Load(library.AssetPath(item), width) ?? Artwork.Load(library.TexturePreviewPath(item), width);
+    private static BitmapSource ReadArtwork(DesktopLibrary library, LibraryItem item, int width)
+    {
+        if(item.File!=null&&!string.IsNullOrEmpty(item.Entry.archivePath)){
+            var cached=Artwork.Load(library.TexturePreviewPath(item),width);
+            if(cached!=null)return cached;
+            try{
+                var bytes=DirectTexture.Read(DirectTexture.Key(item.Entry,item.File));
+                var bitmap=item.File.relPath.EndsWith(".tga",StringComparison.OrdinalIgnoreCase)
+                    ?Artwork.LoadTga(bytes,width):Artwork.Load(bytes,width);
+                if(bitmap!=null)return bitmap;
+            }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException){}
+            return Artwork.Load(library.TexturePreviewPath(item),width);
+        }
+        return Artwork.Load(library.AssetPath(item),width)??Artwork.Load(library.TexturePreviewPath(item),width);
+    }
 
     private static string SearchableText(LibraryItem item) =>
         string.Join(" ", item.Name, item.Source, item.File?.relPath ?? string.Join(" ", item.Entry.rootAssets));
@@ -194,6 +221,8 @@ public partial class MainWindow : Window
 
     private async void ShowSelection()
     {
+        StopMovie();
+        ClipStatus.Text="";
         var version = ++selectionVersion;
         var selection = Selected();
         var item = selection.Length == 1 ? selection[0] : null;
@@ -207,6 +236,7 @@ public partial class MainWindow : Window
         Details.Text = item == null ? "" : item.File != null
             ? $"{item.Source}\n{item.File.relPath}"
             : $"{item.Source}\n{item.Entry.files.Count} 个资源文件" +
+                "\n"+(ClipInfo.Read(library.Root,item.Entry)!=null?"动画已缓存":ClipInfo.Status(library.Root,item.Entry))+
                 (item.Entry.rootAssets.Count == 0 ? "" : "\n\n根预制体\n" + string.Join("\n", item.Entry.rootAssets)) +
                 "\n\n包内文件\n" + string.Join("\n", item.Entry.files.Take(24).Select(file => file.relPath)) +
                 (item.Entry.files.Count > 24 ? "\n…" : "");

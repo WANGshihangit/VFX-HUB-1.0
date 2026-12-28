@@ -6,7 +6,7 @@ using UnityEngine;
 namespace VFXHub
 {
     [InitializeOnLoad]
-    public static class VfxThumbnailCapture
+    public static partial class VfxThumbnailCapture
     {
         private const int PreviewLayer = 26;
 
@@ -34,7 +34,7 @@ namespace VFXHub
 
         private static void Process()
         {
-            if (Queue.Count == 0) return;
+            if (running || Queue.Count == 0) return;
             var pending = Queue[0];
             Queue.RemoveAt(0);
             string error;
@@ -52,6 +52,7 @@ namespace VFXHub
                 OnCaptured?.Invoke(pending.entryId);
                 return;
             }
+            if(!string.IsNullOrEmpty(manifest.thumbnail)&&manifest.thumbnail!="thumb.png")return;
             File.WriteAllBytes(Path.Combine(VfxLibrary.EntryFolder(pending.entryId), "thumb.png"), png);
             manifest.thumbnail = "thumb.png";
             VfxLibrary.WriteManifest(manifest);
@@ -76,6 +77,8 @@ namespace VFXHub
                 return null;
             }
 
+            error = PreviewIssue(source);
+            if (error != null) return null;
             GameObject instance = null;
             GameObject cameraGo = null;
             GameObject lightGo = null;

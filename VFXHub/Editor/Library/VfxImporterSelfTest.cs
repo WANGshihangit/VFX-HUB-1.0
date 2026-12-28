@@ -13,8 +13,10 @@ namespace VFXHub
         [MenuItem("Window/VFX Hub/自检：导入还原")]
         public static void Run()
         {
-            var testRoot = Path.Combine(Path.GetTempPath(), "vfxhub_selftest_import");
-            if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true);
+            var testRoot = Path.Combine(VfxLibrary.PkgRoot,"../logs", "import-"+System.Guid.NewGuid().ToString("N"));
+            foreach(var dir in new[]{ImportFolder,ConflictFolder,VfxPackagerSelfTest.TestFolder})
+                if(Directory.Exists(dir)||File.Exists(dir+".meta"))throw new IOException("测试目录已占用 "+dir);
+            var prior=EditorPrefs.GetString(VfxSettings.LibraryPathKey,"");
             VfxSettings.LibraryPath = testRoot;
             try
             {
@@ -31,6 +33,7 @@ namespace VFXHub
                 VfxPackagerSelfTest.Assert(compat.level == "compatible",
                     "compatibility compatible, got " + compat.level + ": " + string.Join(";", compat.messages));
 
+                var watch=System.Diagnostics.Stopwatch.StartNew();
                 var first = VfxImporter.ImportEntry(pack.entryId, ImportFolder);
                 VfxPackagerSelfTest.Assert(first.warnings.Count == 0, "first import clean: " + string.Join(";", first.warnings));
                 VfxPackagerSelfTest.Assert(first.imported.Count == manifest.files.Count, "all files imported");
@@ -40,7 +43,10 @@ namespace VFXHub
                 var importedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(manifest.files.First(f => f.relPath == prefabPath).guid));
                 VfxPackagerSelfTest.Assert(importedPrefab != null && importedPrefab.GetComponent<ParticleSystemRenderer>().sharedMaterial != null, "prefab renderer material resolved");
 
+                Debug.Log("FIRST ms="+watch.ElapsedMilliseconds);
+                watch.Restart();
                 var second = VfxImporter.ImportEntry(pack.entryId, ImportFolder);
+                Debug.Log("REPEAT ms="+watch.ElapsedMilliseconds);
                 VfxPackagerSelfTest.Assert(second.imported.Count == 0 && second.reused.Count == manifest.files.Count, "second import reuses identical assets");
 
                 AssetDatabase.DeleteAsset(ImportFolder);
@@ -57,7 +63,7 @@ namespace VFXHub
             {
                 foreach (var folder in new[] { ImportFolder, ConflictFolder, VfxPackagerSelfTest.TestFolder })
                     if (AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
-                EditorPrefs.DeleteKey(VfxSettings.LibraryPathKey);
+                if(prior=="")EditorPrefs.DeleteKey(VfxSettings.LibraryPathKey);else VfxSettings.LibraryPath=prior;
                 if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true);
                 AssetDatabase.Refresh();
             }

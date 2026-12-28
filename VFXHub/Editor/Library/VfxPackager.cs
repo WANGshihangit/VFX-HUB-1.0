@@ -37,11 +37,10 @@ namespace VFXHub
                 if (manifest != null)
                 {
                     isUpdate = true;
-                    var oldFilesDir = Path.Combine(VfxLibrary.EntryFolder(manifest.id), "files");
-                    if (Directory.Exists(oldFilesDir)) Directory.Delete(oldFilesDir, true);
+                    manifest.revision++;
                     manifest.files.Clear();
                     manifest.externalRefs.Clear();
-                    manifest.thumbnail = "";
+
                     manifest.savedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
                     manifest.savedWithUnity = Application.unityVersion;
                 }
@@ -52,7 +51,9 @@ namespace VFXHub
                 manifest.category = category;
             report.entryId = manifest.id;
             var filesDir = Path.Combine(VfxLibrary.EntryFolder(manifest.id), "files");
-            Directory.CreateDirectory(filesDir);
+            var stage=isUpdate?Path.Combine(VfxLibrary.RootPath,".update-"+Guid.NewGuid().ToString("N")):filesDir;
+            Directory.CreateDirectory(stage);
+            var changes=new List<string>();
 
             foreach (var dep in deps)
             {
@@ -70,8 +71,14 @@ namespace VFXHub
 
                 var dest = Path.Combine(filesDir, dep.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                File.Copy(dep, dest, true);
-                if (File.Exists(dep + ".meta")) File.Copy(dep + ".meta", dest + ".meta", true);
+                foreach(var suffix in new[]{"",".meta"}){
+                    var rel=dep+suffix;
+                    if(isUpdate && File.Exists(dest+suffix)&&FilesEqual(rel,dest+suffix)) continue;
+                    var temp=Path.Combine(stage,rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(temp));
+                    File.Copy(rel,temp,false);
+                    changes.Add(rel);
+                }
                 manifest.files.Add(new EntryFileRecord
                 {
                     relPath = dep,
@@ -92,7 +99,28 @@ namespace VFXHub
             report.externalRefs = manifest.externalRefs.Count;
             report.warnings.AddRange(CheckGuidConflicts(manifest));
 
-            VfxLibrary.WriteManifest(manifest);
+            var applied=new Stack<string>();
+            var backup=stage+".previous";
+            try{
+                if(isUpdate) foreach(var rel in changes){
+                    var live=Path.Combine(filesDir,rel);
+                    var prior=Path.Combine(backup,rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(prior));
+                    if(File.Exists(live)) File.Move(live,prior);
+                    applied.Push(rel);
+                    File.Move(Path.Combine(stage,rel),live);
+                }
+                VfxLibrary.WriteManifest(manifest);
+            }catch{
+                while(applied.Count>0){
+                    var rel=applied.Pop();
+                    var live=Path.Combine(filesDir,rel);
+                    var prior=Path.Combine(backup,rel);
+                    if(File.Exists(live)) File.Move(live,Path.Combine(stage,rel));
+                    if(File.Exists(prior)) File.Move(prior,live);
+                }
+                throw;
+            }
             if (isUpdate)
                 VfxLibrary.RebuildIndex();
             return report;
@@ -153,8 +181,13 @@ namespace VFXHub
                 int readA;
                 while ((readA = streamA.Read(bufferA, 0, bufferA.Length)) > 0)
                 {
-                    streamB.Read(bufferB, 0, readA);
-                    if (!bufferA.Take(readA).SequenceEqual(bufferB.Take(readA))) return false;
+                    int readB=0;
+                    while(readB<readA){
+                        var chunk=streamB.Read(bufferB,readB,readA-readB);
+                        if(chunk==0)return false;
+                        readB+=chunk;
+                    }
+                    if(!bufferA.AsSpan(0,readA).SequenceEqual(bufferB.AsSpan(0,readA)))return false;
                 }
             }
             return true;

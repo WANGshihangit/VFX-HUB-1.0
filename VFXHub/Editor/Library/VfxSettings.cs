@@ -18,11 +18,12 @@ namespace VFXHub
         public static string LibraryPathKey => LegacyLibraryPathKey + "." + ProjectScope;
         internal static string TargetFolderKey => "VFXHub.TargetFolder." + ProjectScope;
 
+        internal static string WorkerRoot;
         public static string LibraryPath
         {
-            get => EditorPrefs.HasKey(LibraryPathKey)
+            get => WorkerRoot ?? (EditorPrefs.HasKey(LibraryPathKey)
                 ? EditorPrefs.GetString(LibraryPathKey)
-                : EditorPrefs.GetString(LegacyLibraryPathKey, VfxLibrary.DefaultLibraryPath);
+                : EditorPrefs.GetString(LegacyLibraryPathKey, VfxLibrary.DefaultLibraryPath));
             set => EditorPrefs.SetString(LibraryPathKey, value);
         }
 
