@@ -20,7 +20,7 @@
 3. 粘贴以下地址，点击 Add：
 
 ```text
-https://github.com/WANGshihangit/VFX-HUB-1.0.git?path=/VFXHub#main
+https://github.com/WANGshihangit/VFX-HUB-2.0.git?path=/VFXHub#main
 ```
 
 4. 编译后打开 Window → VFX Hub → 打开窗口。通过资源库路径选择一个独立、可写的本地目录（不要把资源库放入 Unity 的 PackageCache）。导入目标默认为 Assets/VFXHubImported，可在界面中修改。
@@ -34,7 +34,7 @@ Git URL 的 path 参数指向包含 package.json 的 VFXHub 子目录，参考 [
 
 ### 免编译 Windows 下载（推荐）
 
-[下载 VFX Hub 2.0 Windows x64 ZIP](https://github.com/WANGshihangit/VFX-HUB-1.0/releases/tag/v2.0.0-preview.1)。解压整个压缩包，安装 .NET 8 Desktop Runtime (x64)，双击 Start-VFXHub.cmd。ZIP 同时含 VFXHub/package.json，可通过 Unity Package Manager 从磁盘安装插件。两端选择同一 VFXLibrary；所有第三方素材须自行准备。
+[下载 VFX Hub 2.0 Windows x64 ZIP](https://github.com/WANGshihangit/VFX-HUB-2.0/releases/tag/v2.0.0-preview.1)。解压整个压缩包，安装 .NET 8 Desktop Runtime (x64)，双击 Start-VFXHub.cmd。ZIP 同时含 VFXHub/package.json，可通过 Unity Package Manager 从磁盘安装插件。两端选择同一 VFXLibrary；所有第三方素材须自行准备。
 
 ### 从源码构建
 
